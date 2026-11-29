@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import path from 'path';
+import path from 'node:path';
 import { addDays, eachDay, isoDay, mdOf, nextDay, ymd } from './dates';
 import type { NormalRow } from './normals';
 import type { Coverage, FieldKey, FieldList, FieldRow, PrecipYtdYear, PublicField, PublicFieldList, PublicRow, Spell, Stats, WeatherRow } from './shapes';

@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AddressInfo } from 'net';
-import { Server } from 'http';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
 import { insertRows, row } from './test/helpers';
 import { app } from './server';
 import { fieldRow, upsertNormals, upsertPublic } from './db';

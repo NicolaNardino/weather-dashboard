@@ -1,7 +1,7 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import { ymd } from './dates';
-import { COLUMNS, Field, FIELDS, queryAllRows, setMeta, upsertStmt } from './db';
+import { COLUMNS, type Field, FIELDS, queryAllRows, setMeta, upsertStmt } from './db';
 import type { ImportResult } from './shapes';
 
 // Re-exported from the layer that produces it, as db.ts does with the row

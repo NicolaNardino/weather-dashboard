@@ -83,6 +83,8 @@ PORT=8080 npm run dev
 | `npm run import` | Re-parse `weather_data.txt` into `weather.db` from the CLI |
 | `npm run screenshot` | Run the Playwright verification harness (server must be up) |
 | `npm test` | Type-check and run the unit and route tests (`node:test`, offline, throwaway databases) |
+| `npm run lint` | Lint with Biome (lint only, no formatter); errors fail, warnings don't |
+| `npm run lint:fix` | Apply Biome's safe lint fixes |
 
 ## Data format
 
@@ -134,6 +136,7 @@ public/
   app.js         Compiled from src/client/app.ts (generated, git-ignored)
   style.css      Dark-theme styling
 screenshot.ts      Playwright verification harness
+biome.json         Biome lint config (formatter and import sorting off)
 weather_data.txt   Raw station export (the import source)
 weather.db         SQLite database (generated)
 ```
@@ -170,7 +173,8 @@ something other than `http://localhost:3000`.
 ### CI
 
 `.github/workflows/ci.yml` runs on every push and PR to `main`, on Node 24:
-the TypeScript-only rule is enforced against tracked files, `npm run build`
+the TypeScript-only rule is enforced against tracked files, `npm run lint`
+runs Biome, `npm run build`
 type-checks server and client, `npm test` runs the unit and route tests,
 `npm run import` re-parses the committed
 `weather_data.txt`, and the harness above runs against a live server. The

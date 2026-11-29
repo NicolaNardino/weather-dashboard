@@ -1,5 +1,5 @@
 import { eachDay, mdOf } from './dates';
-import { FieldRow, fieldRow, PUBLIC_FIELDS, PublicField, PublicRow, round } from './db';
+import { type FieldRow, fieldRow, PUBLIC_FIELDS, type PublicField, type PublicRow, round } from './db';
 
 /**
  * Long-term daily normals: for each calendar day (`MM-DD`), the mean of every

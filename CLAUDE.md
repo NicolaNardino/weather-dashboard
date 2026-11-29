@@ -21,9 +21,11 @@ npm start            # node dist/server.js (requires build first)
 npm run import       # ts-node src/import.ts — re-parse weather_data.txt into weather.db from the CLI
 npm run screenshot   # ts-node --transpile-only screenshot.ts — the verification harness (server must be up)
 npm test             # type-check the tests, then node:test over src/**/*.test.ts
+npm run lint         # Biome, lint only: errors fail, warnings (noExplicitAny, noNonNullAssertion) don't
+npm run lint:fix     # apply Biome's safe fixes
 ```
 
-**Tests** use Node's built-in `node:test` + `node:assert`, run through `ts-node` (no extra framework). `npm test` first type-checks them with `tsconfig.test.json` (the build's `tsconfig.json` excludes `*.test.ts` and `src/test/` so they never reach `dist/`), then runs every `src/**/*.test.ts`. Each test file imports `src/test/helpers.ts` **first**: it sets `WEATHER_DB` to a throwaway SQLite file before `db.ts` opens one, so tests never touch the real `weather.db`, and `node --test` gives every file its own process and database. `server.ts` only listens when it is the entry point and exports `app`, so `server.test.ts` drives real routes on an ephemeral port; its Compare test pre-fills the public-data and normals caches so it never reaches the network. There is **no linter configured**. `screenshot.ts` is the end-to-end verification harness: it drives the running server with Playwright, asserts every period renders with populated stat cards, checks the Year period draws the calendar heatmap and Across Years draws the year-to-date rain chart and labels each year with its recorded day count, captures `dashboard*.png`, and **exits non-zero** on any console error, page error, failed same-origin request, or empty stat card. Run it against a live server:
+**Tests** use Node's built-in `node:test` + `node:assert`, run through `ts-node` (no extra framework). `npm test` first type-checks them with `tsconfig.test.json` (the build's `tsconfig.json` excludes `*.test.ts` and `src/test/` so they never reach `dist/`), then runs every `src/**/*.test.ts`. Each test file imports `src/test/helpers.ts` **first**: it sets `WEATHER_DB` to a throwaway SQLite file before `db.ts` opens one, so tests never touch the real `weather.db`, and `node --test` gives every file its own process and database. `server.ts` only listens when it is the entry point and exports `app`, so `server.test.ts` drives real routes on an ephemeral port; its Compare test pre-fills the public-data and normals caches so it never reaches the network. **Linting** is Biome 2.5.2 (`biome.json`), lint only: the formatter and import sorting are off, so it never reformats code, and `noImportantStyles` is off because `public/style.css` uses `!important` to override Bootstrap. It reads `.gitignore`, so the generated `public/app.js` isn't linted. `screenshot.ts` is the end-to-end verification harness: it drives the running server with Playwright, asserts every period renders with populated stat cards, checks the Year period draws the calendar heatmap and Across Years draws the year-to-date rain chart and labels each year with its recorded day count, captures `dashboard*.png`, and **exits non-zero** on any console error, page error, failed same-origin request, or empty stat card. Run it against a live server:
 
 ```bash
 npm run dev &        # server must be up first
@@ -37,10 +39,11 @@ Playwright needs its browser installed once: `npx playwright install chromium`. 
 `.github/workflows/ci.yml` runs on push / PR to `main` under **Node 24** (matching the `node:sqlite` requirement):
 
 1. **No plain JavaScript in source** — fails if any `.js`/`.mjs`/`.cjs` file is tracked by git, enforcing the rule at the top of this file. The generated `public/app.js` is gitignored, so it doesn't trip the check.
-2. **`npm run build`** — `tsc` for the server and the client bundle. With no separate linter or `typecheck` script, this is the type-check gate.
-3. **`npm test`** — the unit and route tests (offline, throwaway databases).
-4. **`npm run import`** — parses the committed `weather_data.txt`, catching parser regressions against real fixture data and giving the server a populated DB.
-5. **End-to-end** — boots `npm start` and runs `npm run screenshot` against it, so a broken dashboard fails the build. The screenshots upload as an artifact (on success *and* failure) for eyeballing UI changes in a PR.
+2. **`npm run lint`** — Biome; any error fails the run, warnings don't.
+3. **`npm run build`** — `tsc` for the server and the client bundle. With no separate `typecheck` script, this is the type-check gate.
+4. **`npm test`** — the unit and route tests (offline, throwaway databases).
+5. **`npm run import`** — parses the committed `weather_data.txt`, catching parser regressions against real fixture data and giving the server a populated DB.
+6. **End-to-end** — boots `npm start` and runs `npm run screenshot` against it, so a broken dashboard fails the build. The screenshots upload as an artifact (on success *and* failure) for eyeballing UI changes in a PR.
 
 The e2e step loads Bootstrap and Chart.js from a CDN, so a CDN outage will fail the run. That's deliberate — the dashboard genuinely doesn't work without them — but it's the most likely source of a flaky failure.
 

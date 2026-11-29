@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import { TMP_DIR } from './test/helpers';
 import { importFile } from './import';
 import { queryAllRows } from './db';
