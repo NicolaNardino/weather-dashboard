@@ -1,17 +1,17 @@
-import express, { Request, Response } from 'express';
-import path from 'path';
+import express, { type Request, type Response } from 'express';
+import path from 'node:path';
 import { dayCount, eachDay, isoDay, mdOf, ymd } from './dates';
-import { computeNormals, MD_AXIS, NormalRow, NORMALS_PERIOD } from './normals';
+import { computeNormals, MD_AXIS, type NormalRow, NORMALS_PERIOD } from './normals';
 import { DATA_FILE, describeImport, importFile } from './import';
 import type {
   AcrossYearsReply, CompareReply, ImportReply, PeriodReply,
   PrecipYtdReply, StatusReply, YoyUnitKey,
 } from './shapes';
 import {
-  queryWindow, coverage, Window,
+  queryWindow, coverage, type Window,
   dayWindow, weekWindow, monthWindow, yearWindow,
   queryAllDates, queryYears, aggregateStats, getMeta, precipYtd,
-  queryPublicRange, upsertPublic, PublicRow, PublicField, fieldRow,
+  queryPublicRange, upsertPublic, type PublicRow, type PublicField, fieldRow,
   queryNormals, upsertNormals,
 } from './db';
 

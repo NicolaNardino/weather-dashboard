@@ -1437,9 +1437,9 @@ let calMissing: string[] = [];
 /** Blend two `#rrggbb` colours; t = 0 gives `a`, t = 1 gives `b`. */
 function mix(a: string, b: string, t: number): string {
   const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
-  return '#' + [0, 1, 2]
+  return `#${[0, 1, 2]
     .map(i => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, '0'))
-    .join('');
+    .join('')}`;
 }
 
 /** A position along a multi-stop ramp, t in [0, 1]. */
@@ -2216,12 +2216,12 @@ async function loadYtd(): Promise<void> {
   // day-of-year, e.g. "As of Sep 27: 2026 612 mm · 2025 98 mm (from Sep 1)".
   const asOf = last(last(years)!.days)!.md;
   const unit = unitOf('precip');
-  note.textContent = `As of ${mdLabel(asOf)}: ` + [...years].reverse().map(y => {
+  note.textContent = `As of ${mdLabel(asOf)}: ${[...years].reverse().map(y => {
     const upTo = y.days.filter(d => d.md <= asOf);
     const total = last(upTo)?.total;
     const partial = y.days[0].md !== '01-01' ? ` (from ${mdLabel(y.days[0].md)})` : '';
     return total === undefined ? `${y.year} —` : `${y.year} ${total} ${unit}${partial}`;
-  }).join(' · ');
+  }).join(' · ')}`;
 
   mkChart(YTD_CHART, 'line', {
     labels: YTD_AXIS.map(mdLabel),

@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import path from 'path';
+import path from 'node:path';
 
 // De-facto verification harness: drives the running server, asserts the
 // charts populate, and captures dashboard screenshots. Run against a live
@@ -108,7 +108,7 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
   }
 
   const res = await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-  if (!res || !res.ok()) failures.push(`GET ${BASE_URL} → ${res ? res.status() : 'no response'}`);
+  if (!res?.ok()) failures.push(`GET ${BASE_URL} → ${res ? res.status() : 'no response'}`);
 
   await capture('day', 'dashboard.png');
   await capture('month', 'dashboard-month.png', '[data-period="month"]');

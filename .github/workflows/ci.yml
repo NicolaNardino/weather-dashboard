@@ -41,8 +41,13 @@ jobs:
           fi
           echo "No tracked JavaScript source files."
 
+      # Biome, lint only (no formatter, no import sorting); see biome.json.
+      # Errors fail the run, warnings don't.
+      - name: Lint
+        run: npm run lint
+
       # tsc for the server (-> dist/) and the client bundle (-> public/app.js).
-      # There is no separate linter or type-check script; this is the gate.
+      # The type-check gate.
       - name: Build
         run: npm run build
 

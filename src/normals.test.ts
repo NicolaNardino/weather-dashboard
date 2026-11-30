@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeNormals, MD_AXIS } from './normals';
-import { PublicRow } from './db';
+import type { PublicRow } from './db';
 
 const day = (date: string, v: Partial<PublicRow> = {}): PublicRow =>
   ({ date, temp_high: null, temp_low: null, wind_high: null, precip: null, ...v });
