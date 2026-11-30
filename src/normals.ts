@@ -39,17 +39,15 @@ export const MD_AXIS: string[] = eachDay('2024-01-01', '2024-12-31').map(mdOf);
  *
  * Both passes used to carry their own running total and count — one as a pair of
  * parallel arrays, the other as two `let`s inside the window loop — so the same
- * "skip the nulls, then divide" rule was written twice in two shapes.
+ * "skip the nulls, then divide" rule was written twice in two shapes. Naming it
+ * once still left one of those shapes behind — a running total and count carried
+ * through the loop as two mutable locals and a `continue` — so dropping the
+ * missing values first and dividing what is left says the same thing in the two
+ * steps this comment describes it as.
  */
 const meanOf = (values: readonly (number | null)[]): number | null => {
-  let total = 0;
-  let count = 0;
-  for (const v of values) {
-    if (v == null) continue;
-    total += v;
-    count++;
-  }
-  return count ? total / count : null;
+  const present = values.filter((v): v is number => v != null);
+  return present.length ? present.reduce((a, b) => a + b, 0) / present.length : null;
 };
 
 /**

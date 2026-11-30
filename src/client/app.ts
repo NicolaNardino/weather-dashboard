@@ -801,12 +801,6 @@ const RANGE_PICKERS = paramPickers(load, [
 ]);
 
 /**
- * One entry per period selector. Each key is also the `/api/<key>` route that
- * period loads — day, week, month, year and range are named the same on both
- * sides — so the endpoint comes from the entry's own key rather than a `path`
- * field restating it, the way `YOY_UNITS` below already takes its `unit` param.
- */
-/**
  * A period picked within a year: the year selector, then the period's own
  * numbered one. Week and Month are both exactly that, and each spelled the
  * pair out — so the year picker that has to come first appeared twice, in a
@@ -818,6 +812,12 @@ const yearScoped = (name: string, picker: Picker) =>
     [name, picker],
   ]);
 
+/**
+ * One entry per period selector. Each key is also the `/api/<key>` route that
+ * period loads — day, week, month, year and range are named the same on both
+ * sides — so the endpoint comes from the entry's own key rather than a `path`
+ * field restating it, the way `YOY_UNITS` below already takes its `unit` param.
+ */
 const PERIODS = {
   day: { label: 'Day', ...paramPickers(load, [['date', dateSelect]]) },
 
@@ -1681,9 +1681,13 @@ const diffClass = (diff: number | null): string =>
 const deltaCell = (diff: number | null, fmt: (n: number) => string): string =>
   numCell(diff, n => `${n > 0 ? '+' : ''}${fmt(n)}`, diffClass(diff));
 
+/** A difference column: columns `pair[0]` and `pair[1]` (-1 = last), combined by `of`. */
+interface Delta { head: string; pair: [number, number]; of: (a: number, b: number) => number }
+
 /**
  * A comparison summary table: one row per metric, one column per thing being
- * compared, and trailing signed differences between pairs of those columns. Both comparison views are exactly this — mine-vs-Baar over two columns,
+ * compared, and trailing signed differences between pairs of those columns.
+ * Both comparison views are exactly this — mine-vs-Baar over two columns,
  * year-over-year over one per year — and each spelled out the same header
  * assembly, the same row assembly, the same em dash for a missing figure and the
  * same "only when both ends are there" guard around its difference.
@@ -1693,9 +1697,6 @@ const deltaCell = (diff: number | null, fmt: (n: number) => string): string =>
  * directions (mine − theirs; latest − earliest) and only one of them rounds;
  * `of` is handed both ends already known to be present.
  */
-/** A difference column: columns `pair[0]` and `pair[1]` (-1 = last), combined by `of`. */
-interface Delta { head: string; pair: [number, number]; of: (a: number, b: number) => number }
-
 function renderDeltaTable<T>(
   id: string,
   o: {
