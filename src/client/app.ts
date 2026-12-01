@@ -1381,10 +1381,15 @@ function dateRuns(dates: string[]): string {
  * has no records for at all, a window with gaps, or a complete one. Four
  * outcomes, written as three nested ternaries whose conditions read inside-out
  * — a guard per outcome says the same thing in the order they are ruled out.
+ *
+ * The gap count comes off the coverage itself. It used to arrive as a second
+ * parameter, which only ever held `c.missing.length` — the same number named
+ * twice, and the `!c` guard above is already what made reading it here safe.
  */
-function coverageText(c: Coverage | null, missing: number): string {
+function coverageText(c: Coverage | null): string {
   if (!c) return 'No data for this period';
   if (!c.expected) return 'Outside the recorded span';
+  const missing = c.missing.length;
   if (missing) return `Missing ${plural(missing, 'day')} · ${c.recorded} of ${c.expected} recorded`;
   return `All ${plural(c.expected, 'day')} recorded`;
 }
@@ -1392,10 +1397,9 @@ function coverageText(c: Coverage | null, missing: number): string {
 function renderCoverage(c: Coverage | null): void {
   const badge = el('coverage');
   const missing = c?.missing ?? [];
-  const n = missing.length;
-  badge.className = `small ms-auto ${n ? 'text-warning' : 'text-muted'}`;
-  badge.title = n ? `Missing: ${dateRuns(missing)}` : '';
-  badge.textContent = coverageText(c, n);
+  badge.className = `small ms-auto ${missing.length ? 'text-warning' : 'text-muted'}`;
+  badge.title = missing.length ? `Missing: ${dateRuns(missing)}` : '';
+  badge.textContent = coverageText(c);
 }
 
 // --- Calendar heatmap ---
