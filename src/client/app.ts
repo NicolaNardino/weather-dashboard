@@ -209,13 +209,21 @@ function clearView<T extends ChartSpecBase>(v: View<T>): void {
  * A line asking to be filled (`extra.fill`) is washed with its OWN colour: the
  * four filled series each restated the line's hex a second time as an
  * `'#rrggbb11'` background, so a recoloured series left its fill behind.
+ *
+ * The dataset carries the form it was built in. On a chart of that same type
+ * that says nothing new — Chart.js already draws a dataset as its chart — but
+ * it is what makes a line drawn ONTO a bar chart a line, which is the one thing
+ * a mixed chart needs stated per dataset. The year-over-year mean line is that
+ * case, and it had to restate `type: 'line'` as an override beside the `'line'`
+ * it already asked for here.
  */
 function series(
   type: string, label: string, data: (number | null)[], color: string, extra: any = {},
 ): any {
   return type === 'bar'
-    ? { label, data, backgroundColor: `${color}99` }
+    ? { type, label, data, backgroundColor: `${color}99` }
     : {
+        type,
         label,
         data,
         borderColor: color,
@@ -2125,7 +2133,7 @@ async function loadYoy(): Promise<void> {
     return [
       ...perYear,
       series('line', `Mean of ${data.years.length} years`, meanLine, HUE.gray, {
-        type: 'line', borderDash: [5, 3], order: -1,
+        borderDash: [5, 3], order: -1,
       }),
     ];
   });

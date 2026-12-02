@@ -238,7 +238,8 @@ const cacheRows = <K extends FieldKey>(
        FROM ${c.table}
       WHERE location = ?${range ? ` AND ${c.key} >= ? AND ${c.key} <= ?` : ''}
       ORDER BY ${c.key}`,
-    ...(range ? [location, range.from, range.to] : [location]),
+    location,
+    ...(range ? [range.from, range.to] : []),
   );
 
 /** Store a location's rows, replacing any it already holds for the same keys. */
