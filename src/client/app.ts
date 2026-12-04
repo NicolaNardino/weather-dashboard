@@ -261,14 +261,6 @@ function onAxis<K, T>(items: readonly T[], slotOf: (item: T) => K) {
 }
 
 /**
- * The last element of a list — the newest date, the latest year, the most
- * recent row. Seven call sites each spelled out the same `xs[xs.length - 1]`
- * index arithmetic, which reads as a bounds calculation rather than as the one
- * thing it ever means here.
- */
-const last = <T>(xs: readonly T[]): T | undefined => xs[xs.length - 1];
-
-/**
  * `[1 … n]` — the ascending slot numbers the numbered pickers and the
  * year-over-year x-axes are built from. Three sites each wrote the same list
  * their own way: two spelled out `Array.from({ length: n }, (_, i) => i + 1)`
@@ -561,11 +553,11 @@ function mkSelect(
 /**
  * A picker over a pool of plain strings, defaulting to the newest — every date
  * the data holds, or every year it spans. Both pickers below spelled the same
- * value-is-its-own-label mapping and the same `last(pool)` default out, and one
- * of them then restated its empty-pool fallback a second time as the default it
- * had just put in the list.
+ * value-is-its-own-label mapping and the same newest-of-the-pool default out,
+ * and one of them then restated its empty-pool fallback a second time as the
+ * default it had just put in the list.
  */
-const poolSelect = (pool: string[], onChange: () => void, selected = last(pool)) =>
+const poolSelect = (pool: string[], onChange: () => void, selected = pool.at(-1)) =>
   mkSelect(pool.map(v => ({ value: v, label: v })), selected, onChange);
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -774,12 +766,12 @@ const captioned =
  * A picker over every date the data holds, defaulting to the newest — the Day
  * period's one selector, and the Range period's "To". Range's "From" is the
  * same picker with an earlier default, so all three now say `dateSelect` rather
- * than restating the option list and the `last(allDates)` default per site
- * (which is exactly why `weekSelect`/`monthSelect`/`daySelect` above exist).
+ * than restating the option list and the newest-date default per site (which is
+ * exactly why `weekSelect`/`monthSelect`/`daySelect` above exist).
  *
  * The "newest" default is `poolSelect`'s own: an omitted `selected` arrives as
  * undefined, which is what a default parameter is for. Restating it here as
- * `= last(allDates)` was the same fallback written a second time one line above
+ * `= allDates.at(-1)` was the same fallback written a second time one line above
  * the one that already applies it.
  *
  * It reads `allDates` itself, the way `yearSelect` and the Range period's own
@@ -860,7 +852,7 @@ const PERIODS = {
     params: v => {
       const picked = RANGE_PICKERS.params(v) as { from?: string; to?: string };
       let [from, to] = rangeAll && allDates.length
-        ? [allDates[0], last(allDates)]                  // whole dataset
+        ? [allDates[0], allDates.at(-1)]                 // whole dataset
         : [picked.from, picked.to];
       if (from && to && from > to) [from, to] = [to, from]; // tolerate reversed picks
       return { from, to };
@@ -921,7 +913,7 @@ function yearSelect(onChange: () => void): HTMLSelectElement {
 // when no data is loaded). Selectors default to this period so a fresh load
 // lands on populated data rather than the empty calendar-current period.
 function refDate(): Date {
-  const latest = last(allDates);
+  const latest = allDates.at(-1);
   return latest ? localDate(latest) : new Date();
 }
 
@@ -1377,11 +1369,11 @@ function renderTable(rows: WeatherRow[]): void {
 function dateRuns(dates: string[]): string {
   const runs: string[][] = [];
   for (const d of dates) {
-    const run = last(runs);
-    if (run && nextDay(last(run)!) === d) run.push(d);
+    const run = runs.at(-1);
+    if (run && nextDay(run.at(-1)!) === d) run.push(d);
     else runs.push([d]);
   }
-  return runs.map(r => (r.length > 1 ? `${r[0]} → ${last(r)}` : r[0])).join(', ');
+  return runs.map(r => (r.length > 1 ? `${r[0]} → ${r.at(-1)}` : r[0])).join(', ');
 }
 
 /**
@@ -1704,10 +1696,10 @@ interface Delta { head: string; pair: [number, number]; of: (a: number, b: numbe
  * assembly, the same row assembly, the same em dash for a missing figure and the
  * same "only when both ends are there" guard around its difference.
  *
- * Each delta names the two columns it compares by index (-1 for the last) and
- * takes the difference itself, because the views take it in opposite
- * directions (mine − theirs; latest − earliest) and only one of them rounds;
- * `of` is handed both ends already known to be present.
+ * Each delta names the two columns it compares by `Array.prototype.at` index
+ * (-1 for the last) and takes the difference itself, because the views take it
+ * in opposite directions (mine − theirs; latest − earliest) and only one of
+ * them rounds; `of` is handed both ends already known to be present.
  */
 function renderDeltaTable<T>(
   id: string,
@@ -1731,7 +1723,7 @@ function renderDeltaTable<T>(
     m => {
       const values = o.values(m);
       const fmt = o.format(m);
-      const at = (i: number) => values[i < 0 ? values.length + i : i] ?? null;
+      const at = (i: number) => values.at(i) ?? null;
       return tr([
         td(o.label(m)),
         ...values.map(v => numCell(v, fmt)),
@@ -1849,7 +1841,7 @@ async function loadCompare(): Promise<void> {
     return;
   }
   const from = lastRows[0].date;
-  const to = last(lastRows)!.date;
+  const to = lastRows.at(-1)!.date;
   // Named once: the label is written before the fetch, so a failure still says
   // which window was being compared, and again after it with what the reply
   // could supply appended.
@@ -2226,11 +2218,11 @@ async function loadYtd(): Promise<void> {
 
   // The headline comparison: every year's total as of the newest recorded
   // day-of-year, e.g. "As of Sep 27: 2026 612 mm · 2025 98 mm (from Sep 1)".
-  const asOf = last(last(years)!.days)!.md;
+  const asOf = years.at(-1)!.days.at(-1)!.md;
   const unit = unitOf('precip');
   note.textContent = `As of ${mdLabel(asOf)}: ${[...years].reverse().map(y => {
     const upTo = y.days.filter(d => d.md <= asOf);
-    const total = last(upTo)?.total;
+    const total = upTo.at(-1)?.total;
     const partial = y.days[0].md !== '01-01' ? ` (from ${mdLabel(y.days[0].md)})` : '';
     return total === undefined ? `${y.year} —` : `${y.year} ${total} ${unit}${partial}`;
   }).join(' · ')}`;
