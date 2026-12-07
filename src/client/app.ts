@@ -580,6 +580,21 @@ const mdMonth = (md: string): string => monthName(mdMonthNo(md));
 const isMonthStart = (md: string | undefined): boolean => !!md?.endsWith('-01');
 
 /**
+ * A `YYYY-MM` month key as the calendar heatmap's row label: "2026-04" → "Apr 26".
+ *
+ * That row was the last place on the page still taking a date key apart where
+ * it is used: it split the key on its dash, converted both halves to numbers,
+ * named the month off one and then re-stringified the other to take its last
+ * two digits — four steps and two bindings whose only use was this label. It is
+ * the same move `mdMonth` above makes for the within-year key, which is why it
+ * sits beside it.
+ */
+const monthKeyLabel = (ym: string): string => {
+  const [year, month] = ym.split('-');
+  return `${monthName(Number(month))} ${year.slice(2)}`;
+};
+
+/**
  * The days of a week, Monday first — the labels on the Across-Years week axis,
  * and, through their count, its slot numbers (which that unit's `pos` numbers
  * Mon=1..Sun=7 to match). The two halves were a seven-item literal beside a
@@ -1465,7 +1480,6 @@ function ramp(stops: string[], t: number): string {
  * metric a second time.
  */
 function calScale(m: CalMetric, values: number[]) {
-  const lo = Math.min(...values);
   const hi = Math.max(...values);
   const unit = unitOf(prefixOf(m.field));
   const fmt = (v: number) => `${round1(v)} ${unit}`;
@@ -1477,6 +1491,10 @@ function calScale(m: CalMetric, values: number[]) {
       ticks: ['dry', fmt(hi)],
     };
   }
+  // The low extreme is the diverging scale's alone — a sequential one runs from
+  // zero, and computing it above walked every shown value a third time to reach
+  // a figure that branch never reads.
+  const lo = Math.min(...values);
   const mid = mean(values);
   const span = Math.max(hi - mid, mid - lo) || 1;
   // Distance from the mean, in spans, as a position along the cold→mid→warm
@@ -1532,7 +1550,6 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
     `title="${date} · ${note}"></div>`;
   const head = `${blank}${MONTH_DAYS.map(d => `<div class="cal-head">${d}</div>`).join('')}`;
   const body = months.map(ym => {
-    const [y, mo] = ym.split('-').map(Number);
     // A calendar row's slots: every stored day of the month it is (see `datesIn`).
     const dates = datesIn(ym);
     const cells = MONTH_DAYS.map(d => {
@@ -1548,7 +1565,7 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
         attrs: ` data-date="${date}" style="background:${scale.color(v)}"`,
       });
     });
-    return `<div class="cal-month">${monthName(mo)} ${String(y).slice(2)}</div>${cells.join('')}`;
+    return `<div class="cal-month">${monthKeyLabel(ym)}</div>${cells.join('')}`;
   }).join('');
 
   setHtml('calendar', cardWell({
