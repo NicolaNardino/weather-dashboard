@@ -77,10 +77,15 @@ input[type="checkbox"]:checked {
   border-radius: 3px;
 }
 
-/* Calendar heatmap: a month label, then one column per day of the month. */
+/* Calendar heatmap: a month label, then one column per day of the month.
+   The day count comes from the grid element itself (`--cal-days`, set from
+   MONTH_DAYS in app.ts): spelled out here as a bare 31 it was a fourth copy of
+   "the longest month is 31 days" — the three in app.ts are already one list —
+   and the one copy no change to that list could reach, so a grid laid out for
+   a different number of days than it holds would have gone unnoticed. */
 .cal-grid {
   display: grid;
-  grid-template-columns: 3.5rem repeat(31, minmax(0, 1fr));
+  grid-template-columns: 3.5rem repeat(var(--cal-days), minmax(0, 1fr));
   gap: 2px;
 }
 .cal-head { font-size: 10px; color: var(--text-faint); text-align: center; }

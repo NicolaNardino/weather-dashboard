@@ -1448,6 +1448,47 @@ const CAL_COLORS = {
   none: '#2b2b33',
 };
 
+/**
+ * The heatmap's own containers, named beside the grid they hold rather than
+ * spelled out as literals at the points that touch them — `'calendar'` was
+ * written at three of them (the empty render, the drawn one, and the delegated
+ * click handler that opens a day) and the picker's at two. That is the same
+ * move `YTD_CHART`/`YTD_NOTE` below already make for the year-to-date chart.
+ */
+const CAL_GRID = 'calendar';
+const CAL_PICKER = 'cal-picker';
+
+/**
+ * A cell with nothing in it: the corner above the month labels, a day past the
+ * end of a short month, and a day outside the recorded span (which is NOT a
+ * gap — see `renderCalendar`) are all the same empty grid slot.
+ */
+const CAL_BLANK = '<div></div>';
+
+/**
+ * A day slot of the grid. Both kinds — a recorded day, coloured by its reading,
+ * and a gap in the record — are the same `cal-day` div under the same
+ * `date · …` hover text, and each spelled the whole element out, so the class
+ * and the title's date prefix were stated twice over and the separator between
+ * a date and what is said about it lived in two places.
+ *
+ * Only a recorded day carries `data-date`: that is what the delegated click
+ * handler opens in the Day period, and a day with no row has nothing to open.
+ *
+ * Out here beside the ramps rather than inside `renderCalendar`, with
+ * `CAL_BLANK` above it: neither reads anything from the draw they were declared
+ * in, so both were rebuilt on every redraw of the grid — and switching the
+ * measure redraws it. That is the same argument `numberedSelect` above already
+ * makes for building its option list once.
+ */
+const calDayCell = (
+  date: string,
+  note: string,
+  o: { cls?: string; attrs?: string } = {},
+): string =>
+  `<div class="cal-day${o.cls ? ` ${o.cls}` : ''}"${o.attrs ?? ''} ` +
+  `title="${date} · ${note}"></div>`;
+
 let calMetric: Field = readStore<Field>('calMetric', 'temp_avg');
 /** What the heatmap last drew, so switching the measure can redraw it. */
 let calRows: WeatherRow[] = [];
@@ -1523,7 +1564,7 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
   const gaps = new Set(missing);
   const months = [...new Set(rows.map(r => monthOf(r.date)))];
   if (months.length < 2) {
-    setHtml('calendar', '');
+    setHtml(CAL_GRID, '');
     return;
   }
 
@@ -1531,57 +1572,46 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
   const byDate = new Map(rows.map(r => [r.date, r]));
   const scale = calScale(m, rows.map(r => r[m.field]));
 
-  // A cell with nothing in it: the corner above the month labels, a day past
-  // the end of a short month, and a day outside the recorded span (which is NOT
-  // a gap — see above) are all the same empty grid slot, spelled out three ways.
-  const blank = '<div></div>';
-  /**
-   * A day slot of the grid. Both kinds — a recorded day, coloured by its
-   * reading, and a gap in the record — are the same `cal-day` div under the
-   * same `date · …` hover text, and each spelled the whole element out, so the
-   * class and the title's date prefix were stated twice over and the separator
-   * between a date and what is said about it lived in two places.
-   *
-   * Only a recorded day carries `data-date`: that is what the delegated click
-   * handler opens in the Day period, and a day with no row has nothing to open.
-   */
-  const dayCell = (date: string, note: string, o: { cls?: string; attrs?: string } = {}): string =>
-    `<div class="cal-day${o.cls ? ` ${o.cls}` : ''}"${o.attrs ?? ''} ` +
-    `title="${date} · ${note}"></div>`;
-  const head = `${blank}${MONTH_DAYS.map(d => `<div class="cal-head">${d}</div>`).join('')}`;
+  const head =
+    `${CAL_BLANK}${MONTH_DAYS.map(d => `<div class="cal-head">${d}</div>`).join('')}`;
   const body = months.map(ym => {
     // A calendar row's slots: every stored day of the month it is (see `datesIn`).
     const dates = datesIn(ym);
     const cells = MONTH_DAYS.map(d => {
       // A day past the end of a short month has no date to ask about.
       const date = dates[d - 1];
-      if (!date) return blank;
+      if (!date) return CAL_BLANK;
       const r = byDate.get(date);
       // A day with no row is a gap only where the coverage says so; outside the
       // recorded span it is an empty slot, not a hole (see above).
-      if (!r) return gaps.has(date) ? dayCell(date, 'missing', { cls: 'cal-missing' }) : blank;
+      if (!r) {
+        return gaps.has(date) ? calDayCell(date, 'missing', { cls: 'cal-missing' }) : CAL_BLANK;
+      }
       const v = r[m.field];
-      return dayCell(date, `${v} ${scale.unit}`, {
+      return calDayCell(date, `${v} ${scale.unit}`, {
         attrs: ` data-date="${date}" style="background:${scale.color(v)}"`,
       });
     });
     return `<div class="cal-month">${monthKeyLabel(ym)}</div>${cells.join('')}`;
   }).join('');
 
-  setHtml('calendar', cardWell({
+  setHtml(CAL_GRID, cardWell({
     cls: 'mb-3',
     body: `<div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
         <h6 class="card-title text-muted mb-0">Calendar</h6>
-        <span id="cal-picker"></span>
+        <span id="${CAL_PICKER}"></span>
         <div class="cal-legend ms-auto small text-muted">
           <div class="cal-legend-bar" style="background:linear-gradient(to right, ${scale.gradient})"></div>
           <div class="d-flex justify-content-between">${scale.ticks.map(t => `<span>${t}</span>`).join('')}</div>
         </div>
       </div>
-      <div class="cal-grid">${head}${body}</div>`,
+      <!-- One column per day slot, from the same MONTH_DAYS the cells are
+           built on, so the grid can't be laid out for a different number of
+           days than it holds. -->
+      <div class="cal-grid" style="--cal-days: ${MONTH_DAYS.length}">${head}${body}</div>`,
   }));
 
-  el('cal-picker').append(mkSelect(
+  el(CAL_PICKER).append(mkSelect(
     CAL_METRICS.map(x => ({ value: x.field, label: x.label })),
     m.field,
     function (this: HTMLSelectElement) {
@@ -1594,7 +1624,7 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
 
 // A day cell opens that date in the Day period. Delegated, so the listener
 // survives every redraw of the grid.
-el('calendar').addEventListener('click', e => {
+el(CAL_GRID).addEventListener('click', e => {
   const date = (e.target as HTMLElement).dataset?.date;
   if (!date) return;
   period = 'day';
@@ -1861,9 +1891,11 @@ async function loadCompare(): Promise<void> {
   const to = lastRows.at(-1)!.date;
   // Named once: the label is written before the fetch, so a failure still says
   // which window was being compared, and again after it with what the reply
-  // could supply appended.
+  // could supply appended. The element is held too, rather than looked up again
+  // for the second write.
+  const rangeLabel = el('cmp-range');
   const range = `${from} → ${to}`;
-  el('cmp-range').textContent = range;
+  rangeLabel.textContent = range;
 
   const data = await loadInto<CompareReply>(
     status, api('compare', { from, to }),
@@ -1898,7 +1930,7 @@ async function loadCompare(): Promise<void> {
       : []),
   ];
 
-  el('cmp-range').textContent =
+  rangeLabel.textContent =
     range +
     (data.normals.length
       ? ` · Normal: Baar ${data.normals_label}`
@@ -2238,8 +2270,9 @@ async function loadYtd(): Promise<void> {
   const asOf = years.at(-1)!.days.at(-1)!.md;
   const unit = unitOf('precip');
   note.textContent = `As of ${mdLabel(asOf)}: ${[...years].reverse().map(y => {
-    const upTo = y.days.filter(d => d.md <= asOf);
-    const total = upTo.at(-1)?.total;
+    // The year's running total as of that day — its last point up to it. The
+    // filtered run was bound to a name only to read that one element off it.
+    const total = y.days.filter(d => d.md <= asOf).at(-1)?.total;
     const partial = y.days[0].md !== '01-01' ? ` (from ${mdLabel(y.days[0].md)})` : '';
     return total === undefined ? `${y.year} —` : `${y.year} ${total} ${unit}${partial}`;
   }).join(' · ')}`;
