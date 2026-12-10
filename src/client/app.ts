@@ -315,12 +315,36 @@ const el = (id: string) => document.getElementById(id)!;
 const setHtml = (id: string, html: string): void => { el(id).innerHTML = html; };
 
 /**
+ * The class names that apply, space-separated — a `false` or `undefined` one
+ * drops out, so a conditional class is written as the condition.
+ *
+ * Six `class` attributes on this page were assembled by interpolation, three of
+ * them as `` `base${extra ? ` ${extra}` : ''}` `` — which hides the separator
+ * inside the conditional, where a missed leading space silently fuses two class
+ * names into one — and three more as a ternary picking between two names with
+ * the space outside it, in front. Both shapes say the same thing, and neither
+ * says it where it can be seen.
+ */
+const cx = (...parts: (string | false | null | undefined)[]): string =>
+  parts.filter(Boolean).join(' ');
+
+/**
+ * One chunk of markup per item, concatenated. Nothing separates the chunks, so
+ * this is `join('')` rather than `join()` — the default inserts a comma between
+ * every pair, which was written out at each of the five sites that build a run
+ * of elements: the container filler below, a stat card's sub-line, the calendar
+ * heatmap's column headings and its month rows, and the heatmap legend's ticks.
+ */
+const markup = <T>(items: readonly T[], row: (item: T) => string): string =>
+  items.map(row).join('');
+
+/**
  * Fill a container with one chunk of markup per item — cards, table heads,
  * table rows. Every render function below built the same `.map(…).join('')`
  * around its own row template.
  */
 function renderList<T>(id: string, items: readonly T[], row: (item: T) => string): void {
-  setHtml(id, items.map(row).join(''));
+  setHtml(id, markup(items, row));
 }
 
 /** Empty a container and hand it back, ready to `append()` built nodes into. */
@@ -390,8 +414,8 @@ const clearTable = (id: string): void => fillTable(id, [], [], () => '');
  * classes lived nowhere and one of the three could drift.
  */
 const cardWell = (o: { body: string; cls?: string; bodyCls?: string }): string =>
-  `<div class="card bg-secondary-subtle border-0${o.cls ? ` ${o.cls}` : ''}">
-     <div class="card-body${o.bodyCls ? ` ${o.bodyCls}` : ''}">${o.body}</div>
+  `<div class="${cx('card', 'bg-secondary-subtle', 'border-0', o.cls)}">
+     <div class="${cx('card-body', o.bodyCls)}">${o.body}</div>
    </div>`;
 
 /**
@@ -407,7 +431,7 @@ function renderTableCard(id: string, hover = false): void {
       cls: 'mb-3',
       bodyCls: 'p-0',
       body: `<div class="table-responsive">
-           <table class="table table-dark table-sm${hover ? ' table-hover' : ''} mb-0 small">
+           <table class="${cx('table table-dark table-sm', hover && 'table-hover', 'mb-0 small')}">
              <thead><tr id="${id}-head"></tr></thead>
              <tbody id="${id}-body"></tbody>
            </table>
@@ -1138,9 +1162,10 @@ function renderStatCards(): void {
         bodyCls: 'p-3',
         body: `<div class="text-muted small">${c.title}</div>
           <div class="fs-4 fw-bold text-nowrap" id="${statId(c.prefix, c.headline)}">—</div>
-          <div class="small text-muted">${c.sub
-            .map(p => `${p.before ?? ''}${statSpan(c.prefix, p.key)}${p.after ?? ''}`)
-            .join('')}</div>`,
+          <div class="small text-muted">${markup(
+            c.sub,
+            p => `${p.before ?? ''}${statSpan(c.prefix, p.key)}${p.after ?? ''}`,
+          )}</div>`,
       })}
     </div>`);
 }
@@ -1412,7 +1437,7 @@ function coverageText(c: Coverage | null): string {
 function renderCoverage(c: Coverage | null): void {
   const badge = el('coverage');
   const missing = c?.missing ?? [];
-  badge.className = `small ms-auto ${missing.length ? 'text-warning' : 'text-muted'}`;
+  badge.className = cx('small ms-auto', missing.length ? 'text-warning' : 'text-muted');
   badge.title = missing.length ? `Missing: ${dateRuns(missing)}` : '';
   badge.textContent = coverageText(c);
 }
@@ -1486,7 +1511,7 @@ const calDayCell = (
   note: string,
   o: { cls?: string; attrs?: string } = {},
 ): string =>
-  `<div class="cal-day${o.cls ? ` ${o.cls}` : ''}"${o.attrs ?? ''} ` +
+  `<div class="${cx('cal-day', o.cls)}"${o.attrs ?? ''} ` +
   `title="${date} · ${note}"></div>`;
 
 let calMetric: Field = readStore<Field>('calMetric', 'temp_avg');
@@ -1573,11 +1598,11 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
   const scale = calScale(m, rows.map(r => r[m.field]));
 
   const head =
-    `${CAL_BLANK}${MONTH_DAYS.map(d => `<div class="cal-head">${d}</div>`).join('')}`;
-  const body = months.map(ym => {
+    `${CAL_BLANK}${markup(MONTH_DAYS, d => `<div class="cal-head">${d}</div>`)}`;
+  const body = markup(months, ym => {
     // A calendar row's slots: every stored day of the month it is (see `datesIn`).
     const dates = datesIn(ym);
-    const cells = MONTH_DAYS.map(d => {
+    const cells = markup(MONTH_DAYS, d => {
       // A day past the end of a short month has no date to ask about.
       const date = dates[d - 1];
       if (!date) return CAL_BLANK;
@@ -1592,8 +1617,8 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
         attrs: ` data-date="${date}" style="background:${scale.color(v)}"`,
       });
     });
-    return `<div class="cal-month">${monthKeyLabel(ym)}</div>${cells.join('')}`;
-  }).join('');
+    return `<div class="cal-month">${monthKeyLabel(ym)}</div>${cells}`;
+  });
 
   setHtml(CAL_GRID, cardWell({
     cls: 'mb-3',
@@ -1602,7 +1627,7 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
         <span id="${CAL_PICKER}"></span>
         <div class="cal-legend ms-auto small text-muted">
           <div class="cal-legend-bar" style="background:linear-gradient(to right, ${scale.gradient})"></div>
-          <div class="d-flex justify-content-between">${scale.ticks.map(t => `<span>${t}</span>`).join('')}</div>
+          <div class="d-flex justify-content-between">${markup(scale.ticks, t => `<span>${t}</span>`)}</div>
         </div>
       </div>
       <!-- One column per day slot, from the same MONTH_DAYS the cells are
@@ -1983,7 +2008,7 @@ const isPartial = (y: YearBlock): boolean => y.days.recorded < y.days.total;
 
 /** A year's column head: the year, and how many of the period's days it holds. */
 const yearHead = (y: YearBlock): string =>
-  `${y.year}<div class="small fw-normal ${isPartial(y) ? 'text-warning' : 'text-muted'}">` +
+  `${y.year}<div class="${cx('small fw-normal', isPartial(y) ? 'text-warning' : 'text-muted')}">` +
   `${y.days.recorded}/${plural(y.days.total, 'day')}</div>`;
 
 /**
