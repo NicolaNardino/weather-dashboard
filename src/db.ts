@@ -41,17 +41,14 @@ export const PUBLIC_FIELDS: PublicFieldList = ['temp_high', 'temp_low', 'wind_hi
 // the server builds them, the front-end reads them — and re-exported here so
 // the rest of the server keeps importing them from the layer that produces
 // them. See the note at the top of that file.
-export type {
-  Coverage,
-  Field,
-  FieldKey,
-  FieldRow,
-  PublicField,
-  PublicRow,
-  Spell,
-  Stats,
-  WeatherRow,
-} from './shapes';
+//
+// Only the shapes something actually asks this layer for: `Coverage`, `Spell`,
+// `Stats` and `FieldKey` were passed through too, and nothing imported any of
+// them from here. Their one consumer is the front-end, which cannot reach this
+// module at all and reads them from `../shapes` directly — so four of the nine
+// names were a second route to a declaration that already has one, kept in step
+// by hand with no caller to notice when it fell out.
+export type { Field, FieldRow, PublicField, PublicRow, WeatherRow } from './shapes';
 
 /**
  * Build one: the key's value, then one reading per public field.
