@@ -76,8 +76,11 @@ export interface Spell {
  * A `<prefix>_high`/`_low` pair around a mean. A type alias rather than an
  * interface because the stat cards read their group as a
  * `Record<string, number>`, which an interface gets no index signature for.
+ *
+ * Not exported: `Stats` below is the only thing that names it, and both sides
+ * of the wire read the groups through that.
  */
-export type StatTriple = { high: number; avg: number; low: number };
+type StatTriple = { high: number; avg: number; low: number };
 
 /** The stat-card figures over a set of rows — what `aggregateStats` returns. */
 export interface Stats {

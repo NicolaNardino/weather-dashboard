@@ -558,11 +558,22 @@ function mkEl<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** A <select> built from value/label pairs, optionally pre-selected. */
+/**
+ * A <select> built from value/label pairs, pre-selected where there is a value
+ * to select.
+ *
+ * Both of the trailing arguments used to be optional, and all four call sites
+ * pass both — so the `?` on each described a caller that doesn't exist, and the
+ * one on `onChange` bought a branch with it. Every picker on this page is read
+ * back when it changes (that is what a picker here is for), so the listener is
+ * not an extra. `selected` stays nullable in its type rather than in its
+ * arity: `poolSelect` below defaults it to the newest of the pool, which is
+ * undefined for an empty one.
+ */
 function mkSelect(
   options: { value: string; label: string }[],
-  selected?: string,
-  onChange?: () => void,
+  selected: string | undefined,
+  onChange: () => void,
 ): HTMLSelectElement {
   const sel = mkEl(
     'select',
@@ -570,7 +581,7 @@ function mkSelect(
     options.map(o => mkEl('option', { value: o.value, textContent: o.label })),
   );
   if (selected !== undefined) sel.value = selected;
-  if (onChange) sel.addEventListener('change', onChange);
+  sel.addEventListener('change', onChange);
   return sel;
 }
 
