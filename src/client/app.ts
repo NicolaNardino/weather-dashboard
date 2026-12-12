@@ -161,6 +161,16 @@ function view<T extends ChartSpecBase>(
   return { ...rest, root, container: `${root}-charts`, table: `${root}-table` };
 }
 
+/**
+ * Chart-card geometry a view hands its cards (a spec's own `col`/`height`
+ * still wins). The dashboard and Across Years are deliberately laid out alike —
+ * three cards to a row on a wide screen, two on a medium one — and each stated
+ * that grid and that canvas height for itself, so the two could drift apart
+ * with nothing saying they were meant to match. The Compare view's own pair
+ * (two to a row, slightly shorter) is its alone and stays inline.
+ */
+const THIRDS = { col: 'col-12 col-md-6 col-xl-4', height: 120 };
+
 /** Build the view's empty shell: one card per chart, then its table card. */
 function renderView<T extends ChartSpecBase>(v: View<T>): void {
   setHtml(
@@ -1305,8 +1315,7 @@ const DASHBOARD_VIEW = view<ChartSpec>('dashboard', {
   specs: CHART_META,
   id: c => chartId(c.key),
   title: c => withUnit(c.label, c.key),
-  col: 'col-12 col-md-6 col-xl-4',
-  height: 120,
+  ...THIRDS,
   tableHover: true,
   toggleKey: c => c.key,
 });
@@ -2141,8 +2150,7 @@ const YOY_VIEW = view<YoyMetric>('yoy', {
   specs: YOY_METRICS,
   id: m => m.id,
   title: m => withUnit(m.label, m.prefix),
-  col: 'col-12 col-md-6 col-xl-4',
-  height: 120,
+  ...THIRDS,
 });
 
 /** Rebuild the unit selector and the value pickers it implies. */
