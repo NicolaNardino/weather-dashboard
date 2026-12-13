@@ -1,10 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeNormals, MD_AXIS } from './normals';
-import type { PublicRow } from './db';
+import { fieldRow, type PublicRow } from './db';
 
+/**
+ * A fetched day with only the measures a case cares about; the rest read null.
+ *
+ * Built by `fieldRow`, which is the one place a row of public readings is
+ * assembled (see the note on it in db.ts). Spelled out here as a literal it was
+ * a fifth hand-written copy of that body — the one `fieldRow` had not reached —
+ * so a measure added to PUBLIC_FIELDS would have left this file behind.
+ */
 const day = (date: string, v: Partial<PublicRow> = {}): PublicRow =>
-  ({ date, temp_high: null, temp_low: null, wind_high: null, precip: null, ...v });
+  fieldRow('date', date, f => v[f] ?? null);
 
 test('MD_AXIS is every calendar day, 29 Feb included', () => {
   assert.equal(MD_AXIS.length, 366);
