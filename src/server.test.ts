@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { insertRows, row } from './test/helpers';
 import { app } from './server';
 import { fieldRow, upsertNormals, upsertPublic } from './db';
+import { eachDay } from './dates';
 import { MD_AXIS } from './normals';
 
 let server: Server;
@@ -37,8 +38,11 @@ test('a period returns rows, stats and coverage clipped to the recorded span', a
   assert.deepEqual(body.stats.spells.wet, { days: 2, from: '2020-03-04', to: '2020-03-05' });
   assert.equal(body.stats.climate.frost, 1);
   // Records start on 1 March 2020, so the month counts from there to its end.
+  // The run of uncovered days is listed with `eachDay` rather than counted off
+  // and zero-padded here: a hand-rolled 26 re-derived both how long March is
+  // after the 5th and how a stored date is spelled.
   assert.deepEqual(body.coverage, { expected: 31, recorded: 4, missing: [
-    '2020-03-03', ...Array.from({ length: 26 }, (_, i) => `2020-03-${String(i + 6).padStart(2, '0')}`),
+    '2020-03-03', ...eachDay('2020-03-06', '2020-03-31'),
   ] });
 });
 
