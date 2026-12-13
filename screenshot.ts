@@ -110,9 +110,19 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
   const res = await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
   if (!res?.ok()) failures.push(`GET ${BASE_URL} → ${res ? res.status() : 'no response'}`);
 
-  await capture('day', 'dashboard.png');
-  await capture('month', 'dashboard-month.png', '[data-period="month"]');
-  await capture('year', 'dashboard-year.png', '[data-period="year"]');
+  /**
+   * Capture a period reached by clicking its tab. Its label, its file name and
+   * the tab selector all follow from the period's own name, which each call
+   * used to spell out three times over.
+   */
+  const capturePeriod = (period: string) =>
+    capture(period, `dashboard-${period}.png`, `[data-period="${period}"]`);
+
+  // The first shot is whatever the page opens on — the default period in
+  // app.ts, which is Week, not Day as this label used to claim.
+  await capture('initial load', 'dashboard.png');
+  await capturePeriod('month');
+  await capturePeriod('year');
 
   // The Year period spans many months, so it must also draw the calendar heatmap.
   const calDays = await page.$$eval('#calendar .cal-day[data-date]', els => els.length);
