@@ -7,14 +7,29 @@ import { app } from './server';
 import { fieldRow, upsertNormals, upsertPublic } from './db';
 import { eachDay } from './dates';
 import { MD_AXIS } from './normals';
+import type {
+  AcrossYearsReply, CompareReply, PeriodReply, PrecipYtdReply,
+} from './shapes';
 
 let server: Server;
 let base = '';
 
-const get = async (path: string) => {
+/**
+ * GET a route and read its reply as the shape that route declares. The body
+ * used to come back as `any`, so every assertion walking it had to re-annotate
+ * `any` on its own callback — eight times across this file — and nothing
+ * checked that the fields being read are fields the route actually answers
+ * with, which is the drift `shapes.d.ts` exists to stop. The three cases that
+ * only assert a status code name no shape and touch no body.
+ */
+const get = async <T = unknown>(path: string) => {
   const r = await fetch(`${base}${path}`);
-  return { status: r.status, body: await r.json() as any };
+  return { status: r.status, body: await r.json() as T };
 };
+
+/** Each year's `[year, days]` — what every across-years case below reads. */
+const dayCounts = (r: { body: AcrossYearsReply }) =>
+  r.body.years.map(y => [y.year, y.days]);
 
 before(async () => {
   // March 2020, with the 3rd missing and rain on the 4th and 5th.
@@ -31,9 +46,12 @@ before(async () => {
 after(() => server.close());
 
 test('a period returns rows, stats and coverage clipped to the recorded span', async () => {
-  const { status, body } = await get('/api/month?year=2020&month=3');
+  const { status, body } = await get<PeriodReply>('/api/month?year=2020&month=3');
   assert.equal(status, 200);
   assert.equal(body.rows.length, 4);
+  // A window with rows always carries stats; the shape says they are nullable
+  // because an empty one does not.
+  assert.ok(body.stats);
   assert.equal(body.stats.rain.days, 2);
   assert.deepEqual(body.stats.spells.wet, { days: 2, from: '2020-03-04', to: '2020-03-05' });
   assert.equal(body.stats.climate.frost, 1);
@@ -47,7 +65,7 @@ test('a period returns rows, stats and coverage clipped to the recorded span', a
 });
 
 test('a window entirely outside the record expects no days', async () => {
-  const { body } = await get('/api/range?from=2019-01-01&to=2019-01-31');
+  const { body } = await get<PeriodReply>('/api/range?from=2019-01-01&to=2019-01-31');
   assert.deepEqual(body.coverage, { expected: 0, recorded: 0, missing: [] });
 });
 
@@ -60,36 +78,29 @@ test('the day route 404s on a missing day; bad params are 400s', async () => {
 test('across-years says how many of the period\'s days each year covers', async () => {
   // March 2020 holds 4 days, March 2021 just one — both partial months. Neither
   // is clipped to the recorded span: the comparison is against a whole March.
-  const month = await get('/api/across-years?unit=month&month=3');
+  const month = await get<AcrossYearsReply>('/api/across-years?unit=month&month=3');
   assert.equal(month.status, 200);
-  assert.deepEqual(
-    month.body.years.map((y: any) => [y.year, y.days]),
-    [[2020, { recorded: 4, total: 31 }], [2021, { recorded: 1, total: 31 }]],
-  );
+  assert.deepEqual(dayCounts(month),
+    [[2020, { recorded: 4, total: 31 }], [2021, { recorded: 1, total: 31 }]]);
 
   // A single day is complete wherever it is recorded, and a year without it is
   // left out rather than reported as 0 of 1.
-  const day = await get('/api/across-years?unit=day&month=3&day=1');
-  assert.deepEqual(
-    day.body.years.map((y: any) => [y.year, y.days]),
-    [[2020, { recorded: 1, total: 1 }], [2021, { recorded: 1, total: 1 }]],
-  );
-  const onlyOne = await get('/api/across-years?unit=day&month=3&day=4');
-  assert.deepEqual(onlyOne.body.years.map((y: any) => y.year), [2020]);
+  const day = await get<AcrossYearsReply>('/api/across-years?unit=day&month=3&day=1');
+  assert.deepEqual(dayCounts(day),
+    [[2020, { recorded: 1, total: 1 }], [2021, { recorded: 1, total: 1 }]]);
+  const onlyOne = await get<AcrossYearsReply>('/api/across-years?unit=day&month=3&day=4');
+  assert.deepEqual(onlyOne.body.years.map(y => y.year), [2020]);
 
   // ISO week 10 is 2–8 March 2020 (three of its days recorded) but 8–14 March
   // 2021, which holds none — so only 2020 is compared, out of seven days.
-  const week = await get('/api/across-years?unit=week&week=10');
-  assert.deepEqual(
-    week.body.years.map((y: any) => [y.year, y.days]),
-    [[2020, { recorded: 3, total: 7 }]],
-  );
+  const week = await get<AcrossYearsReply>('/api/across-years?unit=week&week=10');
+  assert.deepEqual(dayCounts(week), [[2020, { recorded: 3, total: 7 }]]);
 });
 
 test('precip-ytd accumulates within each year', async () => {
-  const { body } = await get('/api/precip-ytd');
-  assert.deepEqual(body.years.map((y: any) => [y.year, y.days.at(-1).total]), [[2020, 4], [2021, 2]]);
-  assert.deepEqual(body.years[0].days.map((d: any) => d.total), [0, 0, 3, 4]);
+  const { body } = await get<PrecipYtdReply>('/api/precip-ytd');
+  assert.deepEqual(body.years.map(y => [y.year, y.days.at(-1)!.total]), [[2020, 4], [2021, 2]]);
+  assert.deepEqual(body.years[0].days.map(d => d.total), [0, 0, 3, 4]);
 });
 
 test('compare serves cached public data and the long-term normals, offline', async () => {
@@ -98,10 +109,10 @@ test('compare serves cached public data and the long-term normals, offline', asy
     ({ date, temp_high: 14, temp_low: 3, wind_high: 20, precip: 0 })));
   upsertNormals('Baar, CH', MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1))));
 
-  const { status, body } = await get('/api/compare?from=2020-03-01&to=2020-03-02');
+  const { status, body } = await get<CompareReply>('/api/compare?from=2020-03-01&to=2020-03-02');
   assert.equal(status, 200);
   assert.equal(body.cached, true);
   assert.equal(body.public.length, 2);
-  assert.deepEqual(body.normals.map((n: any) => [n.date, n.temp_high]), [['2020-03-01', 7], ['2020-03-02', 1]]);
+  assert.deepEqual(body.normals.map(n => [n.date, n.temp_high]), [['2020-03-01', 7], ['2020-03-02', 1]]);
   assert.match(body.normals_label, /1991–2020/);
 });
