@@ -1517,8 +1517,13 @@ const CAL_BLANK = '<div></div>';
  * and the title's date prefix were stated twice over and the separator between
  * a date and what is said about it lived in two places.
  *
- * Only a recorded day carries `data-date`: that is what the delegated click
- * handler opens in the Day period, and a day with no row has nothing to open.
+ * A `background` is what makes the slot a recorded day: it carries the reading's
+ * colour, and with it the `data-date` the delegated click handler opens in the
+ * Day period — a day with no row has neither a colour nor anything to open. The
+ * caller used to hand both over as a ready-made run of attribute markup, which
+ * is the one place on this page that built an attribute list outside the
+ * element that carries it, and it named `date` a second time to do so (the
+ * first argument is already that very day).
  *
  * Out here beside the ramps rather than inside `renderCalendar`, with
  * `CAL_BLANK` above it: neither reads anything from the draw they were declared
@@ -1529,10 +1534,11 @@ const CAL_BLANK = '<div></div>';
 const calDayCell = (
   date: string,
   note: string,
-  o: { cls?: string; attrs?: string } = {},
+  o: { cls?: string; background?: string } = {},
 ): string =>
-  `<div class="${cx('cal-day', o.cls)}"${o.attrs ?? ''} ` +
-  `title="${date} · ${note}"></div>`;
+  `<div class="${cx('cal-day', o.cls)}"` +
+  (o.background ? ` data-date="${date}" style="background:${o.background}"` : '') +
+  ` title="${date} · ${note}"></div>`;
 
 let calMetric: Field = readStore<Field>('calMetric', 'temp_avg');
 /** What the heatmap last drew, so switching the measure can redraw it. */
@@ -1633,9 +1639,7 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
         return gaps.has(date) ? calDayCell(date, 'missing', { cls: 'cal-missing' }) : CAL_BLANK;
       }
       const v = r[m.field];
-      return calDayCell(date, `${v} ${scale.unit}`, {
-        attrs: ` data-date="${date}" style="background:${scale.color(v)}"`,
-      });
+      return calDayCell(date, `${v} ${scale.unit}`, { background: scale.color(v) });
     });
     return `<div class="cal-month">${monthKeyLabel(ym)}</div>${cells}`;
   });
@@ -1959,14 +1963,17 @@ async function loadCompare(): Promise<void> {
   // The long-term normal is a third side when the server could supply it — it
   // can't on a first use while offline, and the comparison stands without. It is
   // spread into the list rather than pushed onto it afterwards, so the sides,
-  // their order and the condition for the third all read in one place.
+  // their order and the condition for the third all read in one place. Asked
+  // once: the caption under the heading reports the same answer, and the two
+  // each read the reply's own list again to reach it.
+  const hasNormals = data.normals.length > 0;
   const sides: CompareSide[] = [
     { name: 'Me', head: 'My avg', color: HUE.sky, values: key => lastRows.map(r => r[key]) },
     {
       name: 'Baar', head: 'Baar avg', color: HUE.orange, extra: { borderDash: [5, 3] },
       values: alignedTo(data.public),
     },
-    ...(data.normals.length
+    ...(hasNormals
       ? [{
           name: 'Normal', head: 'Normal', color: HUE.gray,
           extra: { borderDash: [2, 3], pointRadius: 0 },
@@ -1977,9 +1984,7 @@ async function loadCompare(): Promise<void> {
 
   rangeLabel.textContent =
     range +
-    (data.normals.length
-      ? ` · Normal: Baar ${data.normals_label}`
-      : ' · Long-term normal unavailable');
+    (hasNormals ? ` · Normal: Baar ${data.normals_label}` : ' · Long-term normal unavailable');
 
   // Lines name their measure ("Me · High"); the bar chart has only one.
   drawCharts(COMPARE_VIEW, labels(lastRows), (m, type) =>

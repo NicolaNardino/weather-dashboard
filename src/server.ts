@@ -65,6 +65,9 @@ async function fetchOpenMeteo(
     fieldRow('date', date, f => (d[OPEN_METEO_DAILY[f]] as number[] | undefined)?.[i] ?? null));
 }
 
+/** The public service every reply below names as its source. */
+const PROVIDER = 'Open-Meteo';
+
 /**
  * Where a Compare reply's public side came from, as the flags that say so on the
  * wire. The cache/fetch decision below has exactly these three outcomes, and
@@ -72,13 +75,17 @@ async function fetchOpenMeteo(
  * `reply` then turned into flags and a source label — so a ternary and a
  * conditional spread stood between the outcome and what it means, and the two
  * outcomes that serve the cache each had to remember to say `cached: true`.
+ *
+ * All three report the same service, which was written out at each of them —
+ * twice bare and once with "(cached)" bolted on — so the one name for what the
+ * public side is sat in three string literals.
  */
 const ORIGIN = {
   /** Every day of the window was already cached; the network was not touched. */
-  cache: { cached: true, source: 'Open-Meteo' },
-  network: { cached: false, source: 'Open-Meteo' },
+  cache: { cached: true, source: PROVIDER },
+  network: { cached: false, source: PROVIDER },
   /** The fetch failed, so whatever was cached is served instead. */
-  stale: { cached: true, stale: true, source: 'Open-Meteo (cached)' },
+  stale: { cached: true, stale: true, source: `${PROVIDER} (cached)` },
 } as const;
 
 type Origin = (typeof ORIGIN)[keyof typeof ORIGIN];
