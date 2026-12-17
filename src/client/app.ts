@@ -1425,15 +1425,23 @@ function renderTable(rows: WeatherRow[]): void {
  * The open run's own last day is what the next date has to follow, so asking
  * that directly replaces a pair of intermediate bindings whose `&&` chains were
  * there only to keep the day arithmetic off an empty run.
+ *
+ * A run is its two ends, which is all anything here wants to know: whether the
+ * next date continues it, and how to write it out. Collecting every day of it
+ * into an array meant building a list in order to read two elements off it —
+ * one of them through a non-null assertion that only held because the run was
+ * created non-empty a line above — and then asking `length > 1` whether the two
+ * ends differ. That is the shape `longestSpell` on the server already keeps a
+ * run in, for the same reason.
  */
 function dateRuns(dates: string[]): string {
-  const runs: string[][] = [];
+  const runs: [from: string, to: string][] = [];
   for (const d of dates) {
     const run = runs.at(-1);
-    if (run && nextDay(run.at(-1)!) === d) run.push(d);
-    else runs.push([d]);
+    if (run && nextDay(run[1]) === d) run[1] = d;
+    else runs.push([d, d]);
   }
-  return runs.map(r => (r.length > 1 ? `${r[0]} → ${r.at(-1)}` : r[0])).join(', ');
+  return runs.map(([from, to]) => (from === to ? from : `${from} → ${to}`)).join(', ');
 }
 
 /**
