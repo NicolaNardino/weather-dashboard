@@ -26,8 +26,10 @@
   <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
     <span class="text-muted small">Charts:</span>
     <div class="btn-group btn-group-sm" id="chart-toggles"></div>
-    <!-- Missing-day indicator — filled by renderCoverage in app.ts. -->
-    <span id="coverage" class="small ms-auto"></span>
+    <!-- Missing-day indicator — filled by renderCoverage in app.ts, classes
+         and all: it assigns className whole, so its own base classes were the
+         only ones that survived the first load. -->
+    <span id="coverage"></span>
   </div>
 
   <!-- Stat cards — rendered from STAT_CARDS in app.ts. -->
