@@ -1462,11 +1462,26 @@ function coverageText(c: Coverage | null): string {
   return `All ${plural(c.expected, 'day')} recorded`;
 }
 
+/**
+ * Fill the indicator: its text, the colour that says whether there is a gap,
+ * and the gap's own dates on the hover text.
+ *
+ * The base classes are this function's — a `className` is assigned whole, so
+ * the colour below can only be set alongside them. index.html carried the same
+ * `small ms-auto` on the span as its starting state, which no change here could
+ * reach and which the first load overwrote anyway; the span holds no text until
+ * then, so there was nothing for it to lay out.
+ *
+ * Whether there is a gap is asked once. It drove the colour, the hover text and
+ * (through `coverageText`) the wording, and the first two each re-read
+ * `missing.length` to decide.
+ */
 function renderCoverage(c: Coverage | null): void {
   const badge = el('coverage');
   const missing = c?.missing ?? [];
-  badge.className = cx('small ms-auto', missing.length ? 'text-warning' : 'text-muted');
-  badge.title = missing.length ? `Missing: ${dateRuns(missing)}` : '';
+  const gaps = missing.length > 0;
+  badge.className = cx('small ms-auto', gaps ? 'text-warning' : 'text-muted');
+  badge.title = gaps ? `Missing: ${dateRuns(missing)}` : '';
   badge.textContent = coverageText(c);
 }
 
@@ -1923,9 +1938,20 @@ function renderOverlayButtons(): void {
  * It takes the status element rather than its id because both overlays write to
  * that line themselves as well — for a guard, or for the "only one year" remark
  * — so each named the same id twice and looked it up twice over.
+ *
+ * Both messages default to what two of the three callers were passing: the
+ * across-years view and the year-to-date curve each spelled out the same
+ * `'Loading…'` / `'Could not load'` pair, so the generic wording lived in two
+ * places and only the Compare view — which names the public service it is
+ * waiting on — had anything of its own to say. (The reverse of `mkSelect`
+ * above, whose optional arguments described a caller that didn't exist: here
+ * the defaults are what most callers actually want.)
  */
 async function loadInto<T>(
-  status: HTMLElement, url: string, loading: string, failure: string,
+  status: HTMLElement,
+  url: string,
+  loading = 'Loading…',
+  failure = 'Could not load',
 ): Promise<T | null> {
   status.textContent = loading;
   try {
@@ -2187,7 +2213,7 @@ function yoyUrl(): string {
 
 async function loadYoy(): Promise<void> {
   const status = el('yoy-status');
-  const data = await loadInto<AcrossYearsReply>(status, yoyUrl(), 'Loading…', 'Could not load');
+  const data = await loadInto<AcrossYearsReply>(status, yoyUrl());
   if (!data) return;
 
   el('yoy-heading').textContent = `${data.label} across years`;
@@ -2311,9 +2337,7 @@ async function loadYtd(): Promise<void> {
   // The note under the heading doubles as this chart's status line, the way
   // both overlays already report through one of their own.
   const note = el(YTD_NOTE);
-  const data = await loadInto<PrecipYtdReply>(
-    note, '/api/precip-ytd', 'Loading…', 'Could not load',
-  );
+  const data = await loadInto<PrecipYtdReply>(note, '/api/precip-ytd');
   if (!data) return;
   const { years } = data;
   if (!years.length) {
