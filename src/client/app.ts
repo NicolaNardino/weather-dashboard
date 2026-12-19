@@ -366,22 +366,14 @@ function emptyEl(id: string): HTMLElement {
 
 /**
  * The `<select>` pickers inside a node, in document order. Two places ask a
- * control strip for them — the readback below, and the Range period's "All"
- * box, which disables the window it has taken over — and each spelled out the
- * same `Array.from(…querySelectorAll('select'))`, so the one thing that makes a
- * node a strip was asserted twice.
+ * control strip for them — `stripsIn` below, which both reads a strip back and
+ * hands its pickers on, and the Range period's "All" box, which disables the
+ * window it has taken over — and each spelled out the same
+ * `Array.from(…querySelectorAll('select'))`, so the one thing that makes a node
+ * a strip was asserted twice.
  */
 const selectsIn = (node: ParentNode): HTMLSelectElement[] =>
   Array.from(node.querySelectorAll('select'));
-
-/**
- * What a control strip's pickers currently hold, in document order — the one
- * thing a view needs from the controls it just rendered into `emptyEl`. The
- * dashboard and the year-over-year view each read their own strip back; one of
- * them then took the values and the other passed the elements on, so the two
- * `url`/`query` builders took different arguments for the same job.
- */
-const pickerValues = (id: string): string[] => selectsIn(el(id)).map(s => s.value);
 
 /**
  * Table markup. Every table on the page — the dashboard's data table and the
@@ -777,7 +769,18 @@ type Picker = (onChange: () => void) => HTMLElement | HTMLElement[];
  * stopped spelling out for a view's chart and table containers.
  */
 function stripsIn<K extends string>(id: string, table: Record<K, ControlStrip>) {
+  /**
+   * This strip's pickers, in document order — what `params` below reads back,
+   * and what a caller that has to SET one needs. The calendar's day click is
+   * that caller: it opens the clicked date in the Day period, and reached for
+   * `selectsIn(el('controls'))` itself to do it — naming, as a second literal,
+   * the very element this table was handed. That is the pair that has to agree
+   * which the comment above says this function exists to remove, so the one
+   * place still spelling it out was the one place reaching around it.
+   */
+  const selects = () => selectsIn(el(id));
   return {
+    selects,
     /**
      * The table's entries as `{ value, label }` pairs — the shape a picker over
      * them takes, and the one a tab strip that selects one reads. Both call
@@ -787,7 +790,7 @@ function stripsIn<K extends string>(id: string, table: Record<K, ControlStrip>) 
      */
     options: (Object.keys(table) as K[]).map(value => ({ value, label: table[value].label })),
     render: (key: K): void => table[key].controls(emptyEl(id)),
-    params: (key: K): Params => table[key].params(pickerValues(id)),
+    params: (key: K): Params => table[key].params(selects().map(s => s.value)),
   };
 }
 
@@ -814,8 +817,8 @@ function paramPickers(
 }
 
 /**
- * A picker with a dimmed caption in front of it. `pickerValues` reads a strip's
- * `<select>`s in document order, so a caption rides along with the picker it
+ * A picker with a dimmed caption in front of it. A strip is read back in
+ * document order (see `stripsIn`), so a caption rides along with the picker it
  * names instead of being appended beside it.
  */
 const captioned =
@@ -932,7 +935,7 @@ let allDates: string[] = [];
 let lastRows: WeatherRow[] = [];   // rows from the most recent dashboard load (drives Compare range)
 /**
  * Whether the Range period's "All" box is ticked. Held here because the box is
- * the one control that isn't a picker `pickerValues` can read back: its handler
+ * the one control that isn't a picker a strip can read back: its handler
  * used to leave the answer in the DOM under an id, which `url` then dug out
  * again with `document.getElementById` and a cast — the only place left that
  * reached for an element the page owns by any route other than `el`.
@@ -1702,7 +1705,7 @@ el(CAL_GRID).addEventListener('click', e => {
   period = 'day';
   renderPeriodTabs();
   renderControls();
-  const [picker] = selectsIn(el('controls'));
+  const [picker] = PERIOD_STRIP.selects();
   picker.value = date;
   load();
   window.scrollTo({ top: 0 });
