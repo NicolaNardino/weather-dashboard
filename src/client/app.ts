@@ -1567,9 +1567,6 @@ const calDayCell = (
   ` title="${date} · ${note}"></div>`;
 
 let calMetric: Field = readStore<Field>('calMetric', 'temp_avg');
-/** What the heatmap last drew, so switching the measure can redraw it. */
-let calRows: WeatherRow[] = [];
-let calMissing: string[] = [];
 
 /** Blend two `#rrggbb` colours; t = 0 gives `a`, t = 1 gives `b`. */
 function mix(a: string, b: string, t: number): string {
@@ -1636,8 +1633,6 @@ function calScale(m: CalMetric, values: number[]) {
  * started, or not yet imported) and is left blank, so it doesn't read as a gap.
  */
 function renderCalendar(rows: WeatherRow[], missing: string[]): void {
-  calRows = rows;
-  calMissing = missing;
   const gaps = new Set(missing);
   const months = [...new Set(rows.map(r => monthOf(r.date)))];
   if (months.length < 2) {
@@ -1686,13 +1681,19 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
       <div class="cal-grid" style="--cal-days: ${MONTH_DAYS.length}">${head}${body}</div>`,
   }));
 
+  // Switching the measure redraws the grid over the very rows it was handed,
+  // which the handler closes over. They used to be copied into a pair of
+  // module-level `calRows`/`calMissing` on the way in and read back out here —
+  // two mutable globals, written on every draw (including the early return
+  // above, which reads neither), whose only job was to hand this function its
+  // own arguments back.
   el(CAL_PICKER).append(mkSelect(
     CAL_METRICS.map(x => ({ value: x.field, label: x.label })),
     m.field,
     function (this: HTMLSelectElement) {
       calMetric = this.value as Field;
       writeStore('calMetric', calMetric);
-      renderCalendar(calRows, calMissing);
+      renderCalendar(rows, missing);
     },
   ));
 }
@@ -2315,6 +2316,15 @@ const YTD_AXIS: string[] = datesIn('2024').map(mdOf);
 const mdLabel = (md: string) => `${mdMonth(md)} ${mdDayNo(md)}`;
 
 /**
+ * The axis above, labelled — built here once beside the axis it labels rather
+ * than inside the loader, which rebuilt all 366 of them on every switch to the
+ * Across-Years view. Neither list depends on the data: that is the same
+ * argument `numberedSelect` and `calDayCell` above already make for building
+ * once what a redraw can only rebuild identically.
+ */
+const YTD_LABELS: string[] = YTD_AXIS.map(mdLabel);
+
+/**
  * The month label a slot on the shared axis carries — "Jan" where the slot
  * opens a month, and nothing anywhere else. The chart draws a tick exactly
  * where there is a label and a grid line exactly where there is a tick, so
@@ -2362,7 +2372,7 @@ async function loadYtd(): Promise<void> {
   }).join(' · ')}`;
 
   mkChart(YTD_CHART, 'line', {
-    labels: YTD_AXIS.map(mdLabel),
+    labels: YTD_LABELS,
     datasets: years.map(y => {
       const at = onAxis(y.days, d => d.md);
       return series('line', String(y.year), at(YTD_AXIS, d => d.total), yearColor(y.year),
