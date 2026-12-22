@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { insertRows, row } from './test/helpers';
-import { app } from './server';
+import { app, BAAR } from './server';
 import { fieldRow, upsertNormals, upsertPublic } from './db';
 import { eachDay } from './dates';
 import { MD_AXIS } from './normals';
@@ -112,9 +112,9 @@ test('precip-ytd accumulates within each year', async () => {
 
 test('compare serves cached public data and the long-term normals, offline', async () => {
   // Past days fully cached, and a complete normals table: no network needed.
-  upsertPublic('Baar, CH', ['2020-03-01', '2020-03-02'].map(date =>
+  upsertPublic(BAAR.label, ['2020-03-01', '2020-03-02'].map(date =>
     ({ date, temp_high: 14, temp_low: 3, wind_high: 20, precip: 0 })));
-  upsertNormals('Baar, CH', MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1))));
+  upsertNormals(BAAR.label, MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1))));
 
   const body = await get<CompareReply>('/api/compare?from=2020-03-01&to=2020-03-02');
   assert.equal(body.cached, true);

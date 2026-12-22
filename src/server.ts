@@ -15,8 +15,18 @@ import {
   queryNormals, upsertNormals,
 } from './db';
 
-// Baar, Canton Zug, Switzerland — reference location for the public comparison.
-const BAAR = { lat: 47.196, lon: 8.529, label: 'Baar, CH' };
+/**
+ * Baar, Canton Zug, Switzerland — the reference location for the public
+ * comparison, and the key both public-data caches file their rows under.
+ *
+ * Exported because the route test asserts that a fully-cached window is served
+ * without touching the network, which means seeding those caches under the very
+ * key the route reads back: it spelled `'Baar, CH'` out as a literal twice to
+ * do so. Had the label ever changed, the test would have gone on seeding rows
+ * nothing reads and quietly started asserting the offline path against an empty
+ * cache.
+ */
+export const BAAR = { lat: 47.196, lon: 8.529, label: 'Baar, CH' };
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 

@@ -1153,6 +1153,20 @@ const statText = (prefix: string, key: string, value: number | string): string =
   return unit === 'days' ? plural(Number(value), 'day') : `${value} ${unit}`;
 };
 
+/**
+ * One stat's value out of a stats group, named by the same prefix/key pair
+ * `statText` above takes — the two halves of reporting a figure, asked the
+ * same way.
+ *
+ * The year-over-year summary reads a figure and then formats it, and reached
+ * into CARD_BY_PREFIX itself for the first half: the one place on the page
+ * outside these helpers that did, and exactly the reach-around the note on
+ * `statText` describes. So a row could have read one card's group and labelled
+ * it with another card's unit, and nothing would have said so.
+ */
+const statValue = (prefix: string, key: string, s: Stats): number =>
+  CARD_BY_PREFIX[prefix].pick(s)[key];
+
 /** The stat-card prefix behind a stored measure: `temp_high` → `temp`. */
 const prefixOf = (field: string): string => field.split('_')[0];
 
@@ -2280,7 +2294,7 @@ function renderYoySummary(data: AcrossYearsReply): void {
     // A year with no rows for the period is left out of the reply, so these are
     // always there; the reply says `stats` is nullable all the same, and a blank
     // cell is what the table already shows for a figure it hasn't got.
-    values: m => data.years.map(y => (y.stats ? CARD_BY_PREFIX[m.prefix].pick(y.stats)[m.key] : null)),
+    values: m => data.years.map(y => (y.stats ? statValue(m.prefix, m.key, y.stats) : null)),
     format: m => v => statText(m.prefix, m.key, v),
     // With ≥2 years, a trailing column shows the change from the earliest to the
     // latest year — the headline "how did this period differ" number.
