@@ -457,14 +457,20 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
  * An `/api/…` URL with its query string. Seven call sites each built their own
  * by interpolating values straight into a `?a=${…}&b=${…}` template, so none of
  * them encoded anything and the parameter names sat in string literals.
+ *
+ * The query string itself comes from `URLSearchParams`, which is what a browser
+ * already has for exactly this: escaping each value and joining the pairs with
+ * `&` were two hand-written steps around the one thing this function says,
+ * which is that a call is a path and its params.
  */
 type Params = Record<string, string | number | undefined>;
 
-const api = (path: string, params: Params): string =>
-  `/api/${path}?` +
-  Object.entries(params)
-    .map(([k, v]) => `${k}=${encodeURIComponent(v ?? '')}`)
-    .join('&');
+const api = (path: string, params: Params): string => {
+  const query = new URLSearchParams(
+    Object.entries(params).map(([k, v]) => [k, String(v ?? '')]),
+  );
+  return `/api/${path}?${query}`;
+};
 
 /**
  * The parts of a stored `YYYY-MM-DD` day, named.
@@ -2381,7 +2387,11 @@ async function loadYtd(): Promise<void> {
     // The year's running total as of that day — its last point up to it. The
     // filtered run was bound to a name only to read that one element off it.
     const total = y.days.filter(d => d.md <= asOf).at(-1)?.total;
-    const partial = y.days[0].md !== '01-01' ? ` (from ${mdLabel(y.days[0].md)})` : '';
+    // The day its record opens on, named once: it was read twice on the one
+    // line, to test whether the year starts at 1 January and then to say where
+    // it starts instead.
+    const opens = y.days[0].md;
+    const partial = opens === '01-01' ? '' : ` (from ${mdLabel(opens)})`;
     return total === undefined ? `${y.year} —` : `${y.year} ${total} ${unit}${partial}`;
   }).join(' · ')}`;
 
