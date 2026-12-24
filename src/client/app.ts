@@ -421,6 +421,17 @@ const cardWell = (o: { body: string; cls?: string; bodyCls?: string }): string =
    </div>`;
 
 /**
+ * The heading a card well opens with. The three cards that carry one — a chart
+ * card, the calendar and the year-to-date curve — each wrote the element out
+ * themselves, differing only in the bottom margin under it, so `card-title
+ * text-muted` appeared three times. That pair of classes is one thing: it is
+ * what `public/style.css` selects on to give a heading readable contrast on the
+ * dark surface, under a rule that names both and nothing else.
+ */
+const cardTitle = (text: string, cls?: string): string =>
+  `<h6 class="${cx('card-title', 'text-muted', cls)}">${text}</h6>`;
+
+/**
  * A table sitting in a card well: `<thead><tr id="…-head">` over
  * `<tbody id="…-body">`, both filled in later. All three tables spelled the
  * same five-element nesting out in index.html, differing only in their ids and
@@ -1380,7 +1391,7 @@ function chartCard(o: {
   return `
     <div class="${o.col}"${o.chartKey ? ` data-chart="${o.chartKey}"` : ''}>
       ${cardWell({
-        body: `<h6 class="card-title text-muted">${o.title}</h6>
+        body: `${cardTitle(o.title)}
           <canvas id="${o.id}" height="${o.height}"></canvas>`,
       })}
     </div>`;
@@ -1688,7 +1699,7 @@ function renderCalendar(rows: WeatherRow[], missing: string[]): void {
   setHtml(CAL_GRID, cardWell({
     cls: 'mb-3',
     body: `<div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
-        <h6 class="card-title text-muted mb-0">Calendar</h6>
+        ${cardTitle('Calendar', 'mb-0')}
         <span id="${CAL_PICKER}"></span>
         <div class="cal-legend ms-auto small text-muted">
           <div class="cal-legend-bar" style="background:linear-gradient(to right, ${scale.gradient})"></div>
@@ -2360,7 +2371,7 @@ const monthTickAt = (slot: number): string => {
 function renderYtdShell(): void {
   setHtml('yoy-ytd', cardWell({
     cls: 'mb-3',
-    body: `<h6 class="card-title text-muted mb-1">${withUnit('Year-to-date precipitation', 'precip')}</h6>
+    body: `${cardTitle(withUnit('Year-to-date precipitation', 'precip'), 'mb-1')}
       <div id="${YTD_NOTE}" class="small text-muted mb-2"></div>
       <canvas id="${YTD_CHART}" height="60"></canvas>`,
   }));
