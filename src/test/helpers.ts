@@ -12,11 +12,14 @@ export const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'weather-test-'));
 process.env.WEATHER_DB = path.join(TMP_DIR, 'weather.db');
 
 // Imported after the env var is set — CommonJS runs these in source order.
-import { COLUMNS, FIELDS, upsertStmt, type WeatherRow } from '../db';
+import { COLUMNS, type Field, FIELDS, upsertStmt, type WeatherRow } from '../db';
 
 /** A day's row with mild, dry defaults; `over` sets only what a test cares about. */
 export function row(date: string, over: Partial<WeatherRow> = {}): WeatherRow {
-  const base = Object.fromEntries(FIELDS.map(f => [f, 0])) as Record<(typeof FIELDS)[number], number>;
+  // `Field` IS the measure union — spelled `(typeof FIELDS)[number]` here, this
+  // was the one place deriving it from the tuple again rather than reading the
+  // name `shapes.d.ts` gives it and `db.ts` re-exports beside FIELDS itself.
+  const base = Object.fromEntries(FIELDS.map(f => [f, 0])) as Record<Field, number>;
   return {
     id: 0, date, ...base,
     temp_high: 15, temp_avg: 10, temp_low: 5,
