@@ -52,6 +52,9 @@
     <span class="stat-badge bg-secondary text-light">Source: Open-Meteo</span>
     <span id="cmp-range" class="text-muted small"></span>
     <span id="cmp-status" class="text-warning small"></span>
+    <!-- Export what the view shows — the button itself is left out of the PDF. -->
+    <button type="button" class="btn btn-sm btn-outline-light ms-auto" id="cmp-pdf"
+            data-html2canvas-ignore title="Save this comparison as a PDF">&#11123; PDF</button>
   </div>
 
   <!-- Chart cards (from COMPARE_META) and the difference summary under them. -->
@@ -65,6 +68,8 @@
     <div id="yoy-unit" class="d-flex gap-2 align-items-center"></div>
     <div id="yoy-controls" class="d-flex gap-2 align-items-center flex-wrap"></div>
     <span id="yoy-status" class="text-warning small"></span>
+    <button type="button" class="btn btn-sm btn-outline-light ms-auto" id="yoy-pdf"
+            data-html2canvas-ignore title="Save this comparison as a PDF">&#11123; PDF</button>
   </div>
 
   <!-- One line per year, aligned on the same axis (from YOY_METRICS), over the

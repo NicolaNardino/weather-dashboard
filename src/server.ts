@@ -130,6 +130,31 @@ async function baarNormals(): Promise<NormalRow[]> {
   return normalsLoading;
 }
 
+/**
+ * The long-term normal for each day from `from` to `to`, dated, from a table of
+ * calendar-day normals. A day the table lacks contributes nothing.
+ */
+const normalsOver = (normals: readonly NormalRow[], from: string, to: string): PublicRow[] => {
+  const byMd = new Map(normals.map(n => [n.md, n]));
+  return eachDay(from, to).flatMap(date => {
+    const n = byMd.get(mdOf(date));
+    return n ? [fieldRow('date', date, f => n[f])] : [];
+  });
+};
+
+/**
+ * The normals as they stand in the cache, never waiting on the network: the
+ * across-years view is otherwise entirely local, so a missing table starts the
+ * one shared download in the background and this reply goes without — the next
+ * one has them.
+ */
+function cachedNormals(): NormalRow[] {
+  const cached = queryNormals(BAAR.label);
+  if (cached.length === MD_AXIS.length) return cached;
+  baarNormals().catch(err => console.warn('Could not load long-term normals:', err));
+  return [];
+}
+
 /** The default reader: the param as given, an absent one as ''. */
 const asString = (v: string | undefined): string => v ?? '';
 
@@ -259,11 +284,7 @@ app.get('/api/compare', async (req, res) => {
     console.warn('Could not load long-term normals:', err);
     return [] as NormalRow[];
   });
-  const byMd = new Map(normals.map(n => [n.md, n]));
-  const normalRows = eachDay(from, to).flatMap(date => {
-    const n = byMd.get(mdOf(date));
-    return n ? [fieldRow('date', date, f => n[f])] : [];
-  });
+  const normalRows = normalsOver(normals, from, to);
 
   // Every reply pairs my rows with the public ones over the same window, and
   // says where the public side came from (see ORIGIN).
@@ -349,7 +370,17 @@ app.get('/api/across-years', (req, res) => {
     }];
   });
 
-  res.json({ unit, label: spec.label(q), years } satisfies AcrossYearsReply);
+  // Baar's long-term normal over the same period, dated in the latest year
+  // compared — the dates only place each normal on the period's own axis (a
+  // week's weekdays, a month's days), and a calendar day's normal is the same
+  // whichever year it is read in.
+  const latest = years.at(-1);
+  const w = latest && spec.window(q, latest.year);
+  const normals = w ? normalsOver(cachedNormals(), w.from, w.to) : [];
+
+  res.json({
+    unit, label: spec.label(q), years, normals, normals_label: NORMALS_PERIOD.label,
+  } satisfies AcrossYearsReply);
 });
 
 // GET /api/precip-ytd — the running precipitation total through each year that

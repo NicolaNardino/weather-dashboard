@@ -146,6 +146,10 @@ export interface AcrossYearsReply {
   unit: YoyUnitKey;
   label: string;
   years: YearBlock[];
+  /** Baar's long-term daily normal over the period, dated in the latest year
+      compared; empty until the normals table has been downloaded once. */
+  normals: PublicRow[];
+  normals_label: string;
 }
 
 /** One year's running precipitation total, one point per recorded day. */
