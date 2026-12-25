@@ -138,6 +138,8 @@ interface View<T extends ChartSpecBase> {
   table: string;
   /** Row highlighting — only the dashboard's long data table wants it. */
   tableHover?: boolean;
+  /** Chart options every chart in the view shares; a spec's own `opts` win. */
+  chartOpts?: Record<string, unknown>;
   /**
    * Tag each column with the `data-chart` attribute `applyChartVisibility()`
    * hides it by. Only the dashboard's charts can be toggled off.
@@ -171,6 +173,14 @@ function view<T extends ChartSpecBase>(
  */
 const THIRDS = { col: 'col-12 col-md-6 col-xl-4', height: 120 };
 
+/**
+ * Hover anywhere over a day and the tooltip lists every series' value on it.
+ * The comparison views draw their normals as lines with no points, so with
+ * Chart.js's default — a tooltip only for the point under the pointer — there
+ * was nothing visible to aim at and the pointer all but never landed on one.
+ */
+const HOVER_BY_DAY = { interaction: { mode: 'index', intersect: false } };
+
 /** Build the view's empty shell: one card per chart, then its table card. */
 function renderView<T extends ChartSpecBase>(v: View<T>): void {
   setHtml(
@@ -200,7 +210,8 @@ function drawCharts<T extends ChartSpecBase>(
 ): void {
   for (const spec of v.specs) {
     const type = spec.type ?? 'line';
-    mkChart(v.id(spec), type, { labels, datasets: datasets(spec, type) }, spec.opts);
+    mkChart(v.id(spec), type, { labels, datasets: datasets(spec, type) },
+      { ...v.chartOpts, ...spec.opts });
   }
 }
 
@@ -1812,6 +1823,7 @@ const COMPARE_VIEW = view<CompareSpec>('cmp', {
   title: m => cmpHeading(m.title, m.key),
   col: 'col-12 col-xl-6',
   height: 110,
+  chartOpts: HOVER_BY_DAY,
 });
 
 /**
@@ -1824,6 +1836,8 @@ const COMPARE_VIEW = view<CompareSpec>('cmp', {
 interface CompareSide {
   /** Series name on the charts; a line appends its measure ("Me · High"). */
   name: string;
+  /** Set on a normal's side: its reference period, e.g. "1991–2020". */
+  normal?: string;
   /** Heading over this side's summary column. */
   head: string;
   color: string;
@@ -2052,6 +2066,7 @@ async function loadCompare(): Promise<void> {
   const hasNormals = data.normals.length > 0;
   const normalSides: CompareSide[] = data.normals.map((set, i) => ({
     name: `Normal ${set.label}`,
+    normal: set.label,
     head: `Normal <div class="small fw-normal text-muted">${set.label}</div>`,
     color: i === 0 ? HUE.gray : RECENT_NORMAL_COLOR,
     // Drawn without points, so it needs a hit area of its own or its value
@@ -2076,9 +2091,11 @@ async function loadCompare(): Promise<void> {
 
   // Lines name their measure ("Me · High"); the bar chart has only one.
   drawCharts(COMPARE_VIEW, labels(lastRows), (m, type) =>
-    sides.map(s =>
-      series(type, `${s.name}${m.series ? ` · ${m.series}` : ''}`, s.values(m.key), s.color, s.extra),
-    ));
+    sides.map(s => ({
+      ...series(type, `${s.name}${m.series ? ` · ${m.series}` : ''}`, s.values(m.key), s.color, s.extra),
+      // What the exported PDF's caption reads off the chart (see pdfCaption).
+      pdf: s.normal ? { normal: s.normal } : { subject: s.name },
+    })));
 
   renderCompareSummary(sides, data.normals.map(s => s.label));
 }
@@ -2267,6 +2284,7 @@ const YOY_VIEW = view<YoyMetric>('yoy', {
   id: m => m.id,
   title: m => withUnit(m.label, m.prefix),
   ...THIRDS,
+  chartOpts: HOVER_BY_DAY,
 });
 
 /** Rebuild the unit selector and the value pickers it implies. */
@@ -2322,15 +2340,21 @@ async function loadYoy(): Promise<void> {
 
   drawCharts(YOY_VIEW, xlabels, (metric, type) => {
     const plotted = byYear.map(at => at(positions, metric.get));
-    const perYear = data.years.map((yb, i) =>
-      series(type, String(yb.year), plotted[i], yearColor(yb.year)));
+    const latestYear = data.years.at(-1)?.year;
+    const perYear = data.years.map((yb, i) => ({
+      ...series(type, String(yb.year), plotted[i], yearColor(yb.year)),
+      ...(yb.year === latestYear ? { pdf: { subject: String(yb.year) } } : {}),
+    }));
     // Dotted and unmarked, so each reads as a climate reference rather than as
     // another year or the mean of the years.
     const read = metric.normal;
     const normal = read
       ? normalsAt.map(({ label, at }, i) =>
-          series('line', `Baar ${label}`, at(positions, read), i === 0 ? NORMAL_COLOR : RECENT_NORMAL_COLOR,
-            { borderDash: normalDash(i), order: -2, ...UNMARKED_HOVER }))
+          ({
+            ...series('line', `Baar ${label}`, at(positions, read), i === 0 ? NORMAL_COLOR : RECENT_NORMAL_COLOR,
+              { borderDash: normalDash(i), order: -2, ...UNMARKED_HOVER }),
+            pdf: { normal: label },
+          }))
       : [];
     if (data.years.length < 2) return [...perYear, ...normal];
     // The mean of every year that recorded the slot — the baseline a single
@@ -2608,6 +2632,79 @@ async function exportPdf(root: HTMLElement, filename: string): Promise<void> {
   pdf.save(filename);
 }
 
+/**
+ * What a chart says about the normals, in a line for the exported PDF: each
+ * subject series (my station and Baar in Compare, the latest year in Across
+ * Years) against each normal, over the days both have — as totals on a bar
+ * chart (precipitation), as averages otherwise. "Me: avg 20.6 °C — 2.5 °C
+ * above 1991–2020, 1.7 °C above 2006–2025". Null when the chart has no normal.
+ */
+interface CaptionedChart {
+  config: { type: string };
+  data: { datasets: { data: (number | null)[]; pdf?: { subject?: string; normal?: string } }[] };
+}
+
+function pdfCaption(chart: CaptionedChart, unit: string): string | null {
+  const sets = chart.data.datasets;
+  const normals = sets.filter(d => d.pdf?.normal);
+  const subjects = sets.filter(d => d.pdf?.subject);
+  if (!normals.length || !subjects.length) return null;
+  const total = chart.config.type === 'bar';
+  const agg = (xs: number[]) => (total ? xs.reduce((a, b) => a + b, 0) : xs.reduce((a, b) => a + b, 0) / xs.length);
+  const fmt = (n: number) => `${round1(n)}${unit ? ` ${unit}` : ''}`;
+  const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  return subjects.map(s => {
+    const own = s.data.filter(isNum);
+    if (!own.length) return null;
+    const vs = normals.flatMap(n => {
+      const both = s.data.flatMap((v, i) => (isNum(v) && isNum(n.data[i]) ? [i] : []));
+      if (!both.length) return [];
+      const d = agg(both.map(i => s.data[i] as number)) - agg(both.map(i => n.data[i] as number));
+      return [`${fmt(Math.abs(d))} ${d >= 0 ? 'above' : 'below'} ${n.pdf?.normal}`];
+    });
+    return `${s.pdf?.subject}: ${total ? 'total' : 'avg'} ${fmt(agg(own))}${vs.length ? ` — ${vs.join(', ')}` : ''}`;
+  }).filter(Boolean).join(' · ') || null;
+}
+
+/**
+ * Add a caption under every chart in `root` that has normals, plus a line at
+ * the top saying how the captions are measured, for the length of `body` —
+ * they are for the PDF only and come out again whatever happens.
+ */
+async function withPdfCaptions<T>(root: HTMLElement, body: () => Promise<T>): Promise<T> {
+  const added: HTMLElement[] = [];
+  for (const canvas of Array.from(root.querySelectorAll('canvas'))) {
+    const chart = Chart.getChart(canvas);
+    if (!chart || canvas.offsetParent === null) continue;
+    // A tooltip left open by the pointer would be printed over the chart.
+    chart.tooltip?.setActiveElements([], { x: 0, y: 0 });
+    chart.setActiveElements([]);
+    chart.update('none');
+    const title = canvas.closest('.card')?.querySelector('.card-title')?.textContent ?? '';
+    const caption = pdfCaption(chart, /\(([^)]+)\)\s*$/.exec(title)?.[1] ?? '');
+    if (!caption) continue;
+    const div = document.createElement('div');
+    div.className = 'small text-light mt-2';
+    div.textContent = caption;
+    canvas.after(div);
+    added.push(div);
+  }
+  if (added.length) {
+    const note = document.createElement('div');
+    note.className = 'small text-muted mb-2';
+    note.textContent =
+      `Exported ${new Date().toLocaleString()}. Under each chart: how far it sits from Baar's long-term ` +
+      'normals (ERA5), over the days both have — precipitation as totals, other measures as averages.';
+    root.firstElementChild?.after(note);
+    added.push(note);
+  }
+  try {
+    return await body();
+  } finally {
+    for (const el of added) el.remove();
+  }
+}
+
 /** A file-name-safe slug: "March across years" → "march-across-years". */
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -2619,7 +2716,8 @@ function pdfButton(btnId: string, viewId: string, status: string, filename: () =
     btn.disabled = true;
     btn.textContent = 'Exporting…';
     try {
-      await exportPdf(el(viewId), filename());
+      const root = el(viewId);
+      await withPdfCaptions(root, () => exportPdf(root, filename()));
     } catch (e) {
       el(status).textContent = `Could not export the PDF: ${(e as Error).message}`;
     } finally {
