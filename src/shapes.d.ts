@@ -146,10 +146,10 @@ export interface AcrossYearsReply {
   unit: YoyUnitKey;
   label: string;
   years: YearBlock[];
-  /** Baar's long-term daily normal over the period, dated in the latest year
-      compared; empty until the normals table has been downloaded once. */
-  normals: PublicRow[];
-  normals_label: string;
+  /** Baar's daily normals over the period, one set per reference period,
+      dated in the latest year compared; a set is missing until its table has
+      been downloaded once. */
+  normals: NormalSet[];
 }
 
 /** One year's running precipitation total, one point per recorded day. */
@@ -196,6 +196,13 @@ export interface CompareReply {
   source: string;
   mine: WeatherRow[];
   public: PublicRow[];
-  normals: PublicRow[];
-  normals_label: string;
+  /** Baar's daily normals over the window, one set per reference period. */
+  normals: NormalSet[];
+}
+
+/** Baar's daily normals over one reference period (ERA5), dated. */
+export interface NormalSet {
+  /** The reference period, e.g. "1991–2020". */
+  label: string;
+  rows: PublicRow[];
 }

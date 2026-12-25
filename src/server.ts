@@ -1,10 +1,10 @@
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { dayCount, eachDay, isoDay, mdOf, ymd } from './dates';
-import { computeNormals, MD_AXIS, type NormalRow, NORMALS_PERIOD } from './normals';
+import { computeNormals, MD_AXIS, type NormalRow, NORMALS_PERIODS, type NormalsPeriod } from './normals';
 import { DATA_FILE, describeImport, importFile } from './import';
 import type {
-  AcrossYearsReply, CompareReply, ImportReply, PeriodReply,
+  AcrossYearsReply, CompareReply, ImportReply, NormalSet, PeriodReply,
   PrecipYtdReply, StatusReply, YoyUnitKey,
 } from './shapes';
 import {
@@ -100,34 +100,44 @@ const ORIGIN = {
 
 type Origin = (typeof ORIGIN)[keyof typeof ORIGIN];
 
-/** The one in-flight normals download, shared by concurrent requests. */
-let normalsLoading: Promise<NormalRow[]> | null = null;
-/** When the last download failed: offline, don't retry on every Compare view. */
-let normalsFailedAt = 0;
+/** The cache entry a period's normals live under (see NORMALS_PERIODS). */
+export const normalsCacheKey = (p: NormalsPeriod): string =>
+  p.key === 'standard' ? BAAR.label : `${BAAR.label} ${p.label}`;
+
+/** Each period's one in-flight download, shared by concurrent requests. */
+const normalsLoading = new Map<NormalsPeriod['key'], Promise<NormalRow[]>>();
+/** When each period's last download failed: offline, don't retry on every view. */
+const normalsFailedAt = new Map<NormalsPeriod['key'], number>();
 const NORMALS_RETRY_MS = 10 * 60_000;
 
 /**
- * Baar's long-term daily normals, from the local cache when it is complete —
- * otherwise downloaded once from the ERA5 archive (30 years of daily data in one
- * request), reduced to one row per calendar day, and cached for good: a normal
- * never changes, so after the first Compare view this never touches the network.
+ * Baar's daily normals over one reference period, from the local cache when it
+ * is complete — otherwise downloaded once from the ERA5 archive (the period's
+ * daily data in one request), reduced to one row per calendar day, and cached
+ * for good: a normal never changes, so after the first time this never touches
+ * the network.
  */
-async function baarNormals(): Promise<NormalRow[]> {
-  const cached = queryNormals(BAAR.label);
+async function baarNormals(p: NormalsPeriod): Promise<NormalRow[]> {
+  const cached = queryNormals(normalsCacheKey(p));
   if (cached.length === MD_AXIS.length) return cached;
-  if (Date.now() - normalsFailedAt < NORMALS_RETRY_MS) throw new Error('normals download failed recently');
-  normalsLoading ??= (async () => {
-    try {
-      const rows = await fetchOpenMeteo(NORMALS_PERIOD.from, NORMALS_PERIOD.to, OPEN_METEO.archive);
-      const normals = computeNormals(rows);
-      upsertNormals(BAAR.label, normals);
-      return normals;
-    } catch (err) {
-      normalsFailedAt = Date.now();
-      throw err;
-    }
-  })().finally(() => { normalsLoading = null; });
-  return normalsLoading;
+  if (Date.now() - (normalsFailedAt.get(p.key) ?? 0) < NORMALS_RETRY_MS) {
+    throw new Error(`${p.label} normals download failed recently`);
+  }
+  let loading = normalsLoading.get(p.key);
+  if (!loading) {
+    loading = (async () => {
+      try {
+        const normals = computeNormals(await fetchOpenMeteo(p.from, p.to, OPEN_METEO.archive));
+        upsertNormals(normalsCacheKey(p), normals);
+        return normals;
+      } catch (err) {
+        normalsFailedAt.set(p.key, Date.now());
+        throw err;
+      }
+    })().finally(() => normalsLoading.delete(p.key));
+    normalsLoading.set(p.key, loading);
+  }
+  return loading;
 }
 
 /**
@@ -148,12 +158,19 @@ const normalsOver = (normals: readonly NormalRow[], from: string, to: string): P
  * one shared download in the background and this reply goes without — the next
  * one has them.
  */
-function cachedNormals(): NormalRow[] {
-  const cached = queryNormals(BAAR.label);
+function cachedNormals(p: NormalsPeriod): NormalRow[] {
+  const cached = queryNormals(normalsCacheKey(p));
   if (cached.length === MD_AXIS.length) return cached;
-  baarNormals().catch(err => console.warn('Could not load long-term normals:', err));
+  baarNormals(p).catch(err => console.warn(`Could not load the ${p.label} normals:`, err));
   return [];
 }
+
+/** Each period's normals over a window, leaving out any not to hand. */
+const normalSets = (tables: readonly NormalRow[][], from: string, to: string): NormalSet[] =>
+  NORMALS_PERIODS.flatMap((p, i) => {
+    const rows = normalsOver(tables[i], from, to);
+    return rows.length ? [{ label: p.label, rows }] : [];
+  });
 
 /** The default reader: the param as given, an absent one as ''. */
 const asString = (v: string | undefined): string => v ?? '';
@@ -280,11 +297,10 @@ app.get('/api/compare', async (req, res) => {
 
   // The long-term normal for each day of the window. They are optional: if
   // they can't be had (first use while offline), the comparison still works.
-  const normals = await baarNormals().catch(err => {
-    console.warn('Could not load long-term normals:', err);
+  const tables = await Promise.all(NORMALS_PERIODS.map(p => baarNormals(p).catch(err => {
+    console.warn(`Could not load the ${p.label} normals:`, err);
     return [] as NormalRow[];
-  });
-  const normalRows = normalsOver(normals, from, to);
+  })));
 
   // Every reply pairs my rows with the public ones over the same window, and
   // says where the public side came from (see ORIGIN).
@@ -294,8 +310,7 @@ app.get('/api/compare', async (req, res) => {
       ...origin,
       mine: queryWindow({ from, to }),
       public: pub,
-      normals: normalRows,
-      normals_label: NORMALS_PERIOD.label,
+      normals: normalSets(tables, from, to),
     } satisfies CompareReply);
 
   const today = isoDay(new Date());
@@ -376,11 +391,9 @@ app.get('/api/across-years', (req, res) => {
   // whichever year it is read in.
   const latest = years.at(-1);
   const w = latest && spec.window(q, latest.year);
-  const normals = w ? normalsOver(cachedNormals(), w.from, w.to) : [];
+  const normals = w ? normalSets(NORMALS_PERIODS.map(cachedNormals), w.from, w.to) : [];
 
-  res.json({
-    unit, label: spec.label(q), years, normals, normals_label: NORMALS_PERIOD.label,
-  } satisfies AcrossYearsReply);
+  res.json({ unit, label: spec.label(q), years, normals } satisfies AcrossYearsReply);
 });
 
 // GET /api/precip-ytd — the running precipitation total through each year that
