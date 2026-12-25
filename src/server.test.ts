@@ -47,6 +47,9 @@ before(async () => {
     row('2020-03-04', { precip: 3 }), row('2020-03-05', { precip: 1 }),
     row('2021-03-01', { precip: 2 }),
   ]);
+  // A complete normals table, so no route here ever reaches the network for one:
+  // 7 on 1 March, 1 on every other day.
+  upsertNormals(BAAR.label, MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1))));
   server = app.listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -104,6 +107,20 @@ test('across-years says how many of the period\'s days each year covers', async 
   assert.deepEqual(dayCounts(week), [[2020, { recorded: 3, total: 7 }]]);
 });
 
+test('across-years carries the long-term normal over the period, dated in the latest year', async () => {
+  const month = await get<AcrossYearsReply>('/api/across-years?unit=month&month=3');
+  assert.equal(month.normals.length, 31);
+  assert.deepEqual(month.normals.slice(0, 2).map(n => [n.date, n.temp_high]),
+    [['2021-03-01', 7], ['2021-03-02', 1]]);
+  assert.match(month.normals_label, /1991–2020/);
+  // A week compared in 2020 alone is dated in 2020's ISO week 10, Monday first.
+  const week = await get<AcrossYearsReply>('/api/across-years?unit=week&week=10');
+  assert.deepEqual(week.normals.map(n => n.date), eachDay('2020-03-02', '2020-03-08'));
+  // No year with data, no normal either.
+  const none = await get<AcrossYearsReply>('/api/across-years?unit=day&month=7&day=1');
+  assert.deepEqual(none.normals, []);
+});
+
 test('precip-ytd accumulates within each year', async () => {
   const body = await get<PrecipYtdReply>('/api/precip-ytd');
   assert.deepEqual(body.years.map(y => [y.year, y.days.at(-1)!.total]), [[2020, 4], [2021, 2]]);
@@ -114,7 +131,6 @@ test('compare serves cached public data and the long-term normals, offline', asy
   // Past days fully cached, and a complete normals table: no network needed.
   upsertPublic(BAAR.label, ['2020-03-01', '2020-03-02'].map(date =>
     ({ date, temp_high: 14, temp_low: 3, wind_high: 20, precip: 0 })));
-  upsertNormals(BAAR.label, MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1))));
 
   const body = await get<CompareReply>('/api/compare?from=2020-03-01&to=2020-03-02');
   assert.equal(body.cached, true);

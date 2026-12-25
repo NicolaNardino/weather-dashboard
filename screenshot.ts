@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import fs from 'node:fs';
 import path from 'node:path';
 
 // De-facto verification harness: drives the running server, asserts the
@@ -35,7 +36,7 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
     args: ['--no-sandbox'],
     ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}),
   });
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
   const page = await ctx.newPage();
 
   const errors: string[] = [];
@@ -138,6 +139,17 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
     await waitFor(() =>
       /\d+\/\d+ days?/.test(document.getElementById('yoy-table-head')?.textContent ?? ''));
     await shot('dashboard-yoy.png', true);
+  });
+
+  // Its PDF export renders the view and hands back a non-empty PDF file. The
+  // libraries come from the CDN on the first click, hence the longer wait.
+  await step('across years PDF', async () => {
+    const download = page.waitForEvent('download', { timeout: WAIT_MS * 4 });
+    await page.click('#yoy-pdf');
+    const file = await (await download).path();
+    const head = fs.readFileSync(file).subarray(0, 5).toString();
+    if (head !== '%PDF-') throw new Error(`download is not a PDF (starts "${head}")`);
+    console.log(`  across years PDF: ${(await download).suggestedFilename()}`);
   });
 
   await browser.close();

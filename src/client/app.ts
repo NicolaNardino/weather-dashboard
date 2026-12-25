@@ -227,6 +227,12 @@ function clearView<T extends ChartSpecBase>(v: View<T>): void {
  * case, and it had to restate `type: 'line'` as an override beside the `'line'`
  * it already asked for here.
  */
+/**
+ * A line drawn without point markers that still answers hover: Chart.js finds a
+ * hovered value by its point, and a radius of 0 left a point nothing could hit.
+ */
+const UNMARKED_HOVER = { pointRadius: 0, pointHitRadius: 8, pointHoverRadius: 3 };
+
 function series(
   type: string, label: string, data: (number | null)[], color: string, extra: any = {},
 ): any {
@@ -2045,7 +2051,9 @@ async function loadCompare(): Promise<void> {
     ...(hasNormals
       ? [{
           name: 'Normal', head: 'Normal', color: HUE.gray,
-          extra: { borderDash: [2, 3], pointRadius: 0 },
+          // Drawn without points, so it needs a hit area of its own or its
+          // value never shows on hover the way the other two sides' do.
+          extra: { borderDash: [2, 3], ...UNMARKED_HOVER },
           values: alignedTo(data.normals),
         }]
       : []),
@@ -2115,7 +2123,7 @@ const yearHead = (y: YearBlock): string =>
  */
 interface YoyUnitSpec extends ControlStrip {
   /** The row's slot inside its period, so the same slot lines up across years. */
-  pos: (r: WeatherRow) => number;
+  pos: (r: { date: string }) => number;
   /** The shared x-axis for this unit: slot positions and their labels. */
   axis: (label: string) => { positions: number[]; labels: string[] };
 }
@@ -2152,6 +2160,9 @@ const YOY_STRIP = stripsIn('yoy-controls', YOY_UNITS);
 // A distinct colour per year across all the charts. Keyed by the year itself,
 // not its position in a reply: the unit charts omit a year with no data for the
 // period, and indexing by position then repainted every later year.
+/** Baar's long-term normal on the Across-Years charts — no year's colour. */
+const NORMAL_COLOR = '#e5e7eb';
+
 const YEAR_COLORS = [HUE.sky, HUE.orange, HUE.green, HUE.pink, HUE.amber, HUE.violet];
 const yearColor = (year: number) => YEAR_COLORS[year % YEAR_COLORS.length];
 
@@ -2165,6 +2176,8 @@ interface YoyMetric extends ChartSpecBase {
   /** Heading on the chart card; the unit is appended. */
   label: string;
   get: (r: WeatherRow) => number;
+  /** The same measure read off Baar's long-term normal, where it has one. */
+  normal?: (n: PublicRow) => number | null;
 }
 /**
  * A metric that plots a stored measure: its canvas, the stat card its unit
@@ -2181,17 +2194,25 @@ const yoyField = (field: Field, label: string, rest: Partial<YoyMetric> = {}): Y
   id: `yoy-${dashed(field)}`, prefix: prefixOf(field), label, get: r => r[field], ...rest,
 });
 
+/**
+ * The normal's daily mean temperature, taken as the midpoint of its high and
+ * low: the archive the normals come from stores only those two, and the
+ * midpoint reads a few tenths off a true 24-hour mean.
+ */
+const normalMid = (n: PublicRow): number | null =>
+  n.temp_high == null || n.temp_low == null ? null : round1((n.temp_high + n.temp_low) / 2);
+
 const YOY_METRICS: YoyMetric[] = [
-  yoyField('temp_avg', 'Temp Avg'),
-  yoyField('temp_high', 'Temp High'),
-  yoyField('temp_low', 'Temp Low'),
+  yoyField('temp_avg', 'Temp Avg', { normal: normalMid }),
+  yoyField('temp_high', 'Temp High', { normal: n => n.temp_high }),
+  yoyField('temp_low', 'Temp Low', { normal: n => n.temp_low }),
   yoyField('hum_avg', 'Humidity Avg'),
-  yoyField('wind_high', 'Wind Max'),
+  yoyField('wind_high', 'Wind Max', { normal: n => n.wind_high }),
   // The one metric with no column behind it: the day's mid-pressure, which has
   // no stored field to name the canvas or find the unit from.
   { id: 'yoy-pres-avg', prefix: 'pres', label: 'Pressure Avg',
     get: r => (r.pres_high + r.pres_low) / 2 },
-  yoyField('precip', 'Precipitation', { type: 'bar' }),
+  yoyField('precip', 'Precipitation', { type: 'bar', normal: n => n.precip }),
 ];
 
 // The averages table, one row per stat. A row names the stat card it reads —
@@ -2199,14 +2220,20 @@ const YOY_METRICS: YoyMetric[] = [
 // within it — so the accessor and the unit both come from STAT_CARDS. Spelling
 // them out again here meant eight units and eight accessors that had to stay in
 // step with the cards showing the very same numbers.
-const YOY_SUMMARY: { label: string; prefix: string; key: string }[] = [
-  { label: 'Temp avg',     prefix: 'temp',   key: 'avg' },
+const YOY_SUMMARY: {
+  label: string; prefix: string; key: string;
+  /** The row's figure over Baar's normal for the period, where it has one. */
+  normal?: (normals: PublicRow[]) => number | null;
+}[] = [
+  { label: 'Temp avg',     prefix: 'temp',   key: 'avg',
+    normal: ns => { const m = meanOf(ns.map(normalMid)); return m == null ? null : round1(m); } },
   { label: 'Temp high',    prefix: 'temp',   key: 'high' },
   { label: 'Temp low',     prefix: 'temp',   key: 'low' },
   { label: 'Humidity avg', prefix: 'hum',    key: 'avg' },
   { label: 'Wind max',     prefix: 'wind',   key: 'high' },
   { label: 'Pressure avg', prefix: 'pres',   key: 'avg' },
-  { label: 'Precip total', prefix: 'precip', key: 'total' },
+  { label: 'Precip total', prefix: 'precip', key: 'total',
+    normal: ns => (ns.length ? round1(ns.reduce((s, n) => s + (n.precip ?? 0), 0)) : null) },
   { label: 'Rain days',    prefix: 'rain',   key: 'days' },
   { label: 'Rain days %',  prefix: 'rain',   key: 'pct' },
   { label: 'Longest wet spell', prefix: 'spell', key: 'wet' },
@@ -2274,11 +2301,22 @@ async function loadYoy(): Promise<void> {
   // years and a year missing that day contributes a gap.
   const byYear = data.years.map(yb => onAxis(yb.rows, spec.pos));
 
+  // Baar's long-term normal on the same slots — dated in one year, so each of
+  // its days falls on the slot that day takes.
+  const normalAt = onAxis(data.normals, spec.pos);
+  const normalLabel = `Baar normal ${data.normals_label}`;
+
   drawCharts(YOY_VIEW, xlabels, (metric, type) => {
     const plotted = byYear.map(at => at(positions, metric.get));
     const perYear = data.years.map((yb, i) =>
       series(type, String(yb.year), plotted[i], yearColor(yb.year)));
-    if (data.years.length < 2) return perYear;
+    // Dotted, white and unmarked, so it reads as the climate reference rather
+    // than as another year or the mean of the years.
+    const normal = metric.normal && data.normals.length
+      ? [series('line', normalLabel, normalAt(positions, metric.normal).map(v => v ?? null),
+          NORMAL_COLOR, { borderDash: [2, 3], order: -2, ...UNMARKED_HOVER })]
+      : [];
+    if (data.years.length < 2) return [...perYear, ...normal];
     // The mean of every year that recorded the slot — the baseline a single
     // year reads as warm, wet or windy against. Taken over the very values
     // plotted above, so a partial year weighs in only on the days it has; and
@@ -2294,6 +2332,7 @@ async function loadYoy(): Promise<void> {
       series('line', `Mean of ${data.years.length} years`, meanLine, HUE.gray, {
         borderDash: [5, 3], order: -1,
       }),
+      ...normal,
     ];
   });
 
@@ -2301,9 +2340,25 @@ async function loadYoy(): Promise<void> {
 }
 
 function renderYoySummary(data: AcrossYearsReply): void {
+  // A trailing column for Baar's normal over the period, on the rows it has a
+  // figure for — when the normals table has been downloaded.
+  //
+  // Taken over the days the latest year recorded, so its difference from that
+  // year is like for like: a month still under way set against a whole month's
+  // normal rainfall would read as a drought.
+  const last = data.years.length - 1;
+  const latest = data.years[last];
+  const recorded = new Set(latest?.rows.map(r => r.date));
+  const normals = data.normals.filter(n => recorded.has(n.date));
+  const hasNormal = normals.length > 0;
+  const over = latest && isPartial(latest) ? ` · ${latest.year}'s ${plural(normals.length, 'day')}` : '';
+  const normalHead =
+    `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${data.normals_label}, over the ` +
+    `days ${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
+    `Baar normal</span><div class="small fw-normal text-muted">${data.normals_label}${over}</div>`;
   renderDeltaTable(YOY_VIEW.table, {
     // Each year's head says how many of the period's days its figures cover.
-    columns: data.years.map(yearHead),
+    columns: [...data.years.map(yearHead), ...(hasNormal ? [normalHead] : [])],
     metrics: YOY_SUMMARY,
     label: m => m.label,
     // A row names the stat card it reads, so both the accessor and the unit come
@@ -2311,18 +2366,27 @@ function renderYoySummary(data: AcrossYearsReply): void {
     // A year with no rows for the period is left out of the reply, so these are
     // always there; the reply says `stats` is nullable all the same, and a blank
     // cell is what the table already shows for a figure it hasn't got.
-    values: m => data.years.map(y => (y.stats ? statValue(m.prefix, m.key, y.stats) : null)),
+    values: m => [
+      ...data.years.map(y => (y.stats ? statValue(m.prefix, m.key, y.stats) : null)),
+      ...(hasNormal ? [m.normal?.(normals) ?? null] : []),
+    ],
     format: m => v => statText(m.prefix, m.key, v),
     // With ≥2 years, a trailing column shows the change from the earliest to the
     // latest year — the headline "how did this period differ" number.
-    deltas:
-      data.years.length >= 2
-        ? [{
+    deltas: [
+      ...(data.years.length >= 2
+        ? [<Delta>{
             head: 'Δ latest−earliest',
-            pair: [0, -1],
+            pair: [0, last],
             of: (earliest, latest) => round1(latest - earliest),
           }]
-        : [],
+        : []),
+      // And the latest year against the normal: "warmer / wetter than usual".
+      ...(hasNormal
+        ? [<Delta>{ head: 'Δ latest−normal', pair: [last, last + 1],
+             of: (latest, normal) => round1(latest - normal) }]
+        : []),
+    ],
   });
 }
 
@@ -2427,6 +2491,127 @@ async function loadYtd(): Promise<void> {
   });
 }
 
+// --- Export to PDF ---
+// Each comparison view saves what it shows as a PDF: the view is rendered to an
+// image the way it looks on screen (charts, table, dark theme and all) and laid
+// onto landscape A4 pages, breaking between cards rather than through one. The
+// two libraries are fetched from the CDN on first use only, so the page itself
+// loads nothing extra.
+const PDF_LIBS = [
+  'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',
+  'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
+];
+let pdfLibs: Promise<void> | null = null;
+
+function loadScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`could not load ${src}`));
+    document.head.append(s);
+  });
+}
+
+/** The libraries, loaded once; a failed load is retried on the next click. */
+function loadPdfLibs(): Promise<void> {
+  pdfLibs ??= Promise.all(PDF_LIBS.map(loadScript)).then(() => undefined, err => {
+    pdfLibs = null;
+    throw err;
+  });
+  return pdfLibs;
+}
+
+/** The part of each library's global this export uses. */
+interface JsPdfDoc {
+  internal: { pageSize: { getWidth(): number; getHeight(): number } };
+  addPage(): void;
+  setFillColor(r: number, g: number, b: number): void;
+  rect(x: number, y: number, w: number, h: number, style: string): void;
+  addImage(data: string, format: string, x: number, y: number, w: number, h: number): void;
+  save(filename: string): void;
+}
+interface PdfGlobals {
+  html2canvas: (el: HTMLElement, opts: object) => Promise<HTMLCanvasElement>;
+  jspdf: { jsPDF: new (opts: object) => JsPdfDoc };
+}
+
+/** The page colour behind the view, painted on every PDF page around it. */
+const PDF_BG: [number, number, number] = [33, 37, 41];   // Bootstrap's dark body
+
+/**
+ * Render `root` and save it as `filename`. Each page takes as much of the view
+ * as fits its width-scaled height, ending at the last card that starts within
+ * it, so a card is only ever cut when it is taller than a page on its own.
+ */
+async function exportPdf(root: HTMLElement, filename: string): Promise<void> {
+  await loadPdfLibs();
+  const w = window as unknown as PdfGlobals;
+  const scale = 2;
+  const canvas = await w.html2canvas(root, {
+    scale,
+    backgroundColor: `rgb(${PDF_BG.join(',')})`,
+    windowWidth: document.documentElement.scrollWidth,
+  });
+
+  const pdf = new w.jspdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const margin = 20;
+  const pxPerPt = canvas.width / (pageW - 2 * margin);
+  const pagePx = (pageH - 2 * margin) * pxPerPt;
+
+  // Where a page may end: just above each visible card, in canvas pixels.
+  const top = root.getBoundingClientRect().top;
+  const breaks = Array.from(root.querySelectorAll<HTMLElement>('.card'))
+    .filter(c => c.offsetParent !== null)
+    .map(c => Math.max(0, (c.getBoundingClientRect().top - top - 8) * scale))
+    .sort((a, b) => a - b);
+
+  for (let y = 0, page = 0; y < canvas.height - 1; page++) {
+    let end = Math.min(y + pagePx, canvas.height);
+    if (end < canvas.height) {
+      // The last card start on this page — unless that would leave it mostly empty.
+      const b = breaks.filter(v => v > y + pagePx * 0.3 && v <= end).at(-1);
+      if (b !== undefined) end = b;
+    }
+    const slice = document.createElement('canvas');
+    slice.width = canvas.width;
+    slice.height = Math.ceil(end - y);
+    const ctx = slice.getContext('2d');
+    if (!ctx) throw new Error('this browser cannot draw the page');
+    ctx.drawImage(canvas, 0, -y);
+    if (page > 0) pdf.addPage();
+    pdf.setFillColor(...PDF_BG);
+    pdf.rect(0, 0, pageW, pageH, 'F');
+    pdf.addImage(slice.toDataURL('image/jpeg', 0.92), 'JPEG',
+      margin, margin, pageW - 2 * margin, slice.height / pxPerPt);
+    y = end;
+  }
+  pdf.save(filename);
+}
+
+/** A file-name-safe slug: "March across years" → "march-across-years". */
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Wire a view's PDF button: busy while it works, and any failure on its status line. */
+function pdfButton(btnId: string, viewId: string, status: string, filename: () => string): void {
+  const btn = el(btnId) as HTMLButtonElement;
+  btn.addEventListener('click', async () => {
+    const label = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = 'Exporting…';
+    try {
+      await exportPdf(el(viewId), filename());
+    } catch (e) {
+      el(status).textContent = `Could not export the PDF: ${(e as Error).message}`;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = label;
+    }
+  });
+}
+
 // --- Init ---
 (async () => {
   renderPeriodTabs();
@@ -2438,6 +2623,10 @@ async function loadYtd(): Promise<void> {
   renderView(COMPARE_VIEW);
   renderView(YOY_VIEW);
   renderYtdShell();
+  pdfButton('cmp-pdf', 'compare-view', 'cmp-status', () =>
+    `weather-vs-baar-${slug(lastRows.length ? `${lastRows[0].date}-to-${lastRows.at(-1)?.date}` : 'compare')}.pdf`);
+  pdfButton('yoy-pdf', 'yoy-view', 'yoy-status', () =>
+    `weather-${slug(el('yoy-heading').textContent ?? 'across-years')}.pdf`);
   renderChartToggles();
   applyChartVisibility();   // apply persisted hidden state immediately, even before charts render
   await reloadDates();
