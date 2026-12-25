@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { insertRows, row } from './test/helpers';
-import { app, BAAR } from './server';
+import { app, BAAR, normalsCacheKey } from './server';
 import { fieldRow, upsertNormals, upsertPublic } from './db';
 import { eachDay } from './dates';
-import { MD_AXIS } from './normals';
+import { MD_AXIS, NORMALS_PERIODS } from './normals';
 import type {
   AcrossYearsReply, CompareReply, PeriodReply, PrecipYtdReply,
 } from './shapes';
@@ -47,9 +47,12 @@ before(async () => {
     row('2020-03-04', { precip: 3 }), row('2020-03-05', { precip: 1 }),
     row('2021-03-01', { precip: 2 }),
   ]);
-  // A complete normals table, so no route here ever reaches the network for one:
-  // 7 on 1 March, 1 on every other day.
-  upsertNormals(BAAR.label, MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1))));
+  // A complete table for each reference period, so no route here ever reaches
+  // the network for one: the standard 30 years read 7 on 1 March and 1 on every
+  // other day, the recent 20 one degree warmer.
+  NORMALS_PERIODS.forEach((p, i) => {
+    upsertNormals(normalsCacheKey(p), MD_AXIS.map(md => fieldRow('md', md, () => (md === '03-01' ? 7 : 1) + i)));
+  });
   server = app.listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,13 +112,14 @@ test('across-years says how many of the period\'s days each year covers', async 
 
 test('across-years carries the long-term normal over the period, dated in the latest year', async () => {
   const month = await get<AcrossYearsReply>('/api/across-years?unit=month&month=3');
-  assert.equal(month.normals.length, 31);
-  assert.deepEqual(month.normals.slice(0, 2).map(n => [n.date, n.temp_high]),
-    [['2021-03-01', 7], ['2021-03-02', 1]]);
-  assert.match(month.normals_label, /1991–2020/);
+  assert.deepEqual(month.normals.map(s => [s.label, s.rows.length]), [['1991–2020', 31], ['2006–2025', 31]]);
+  assert.deepEqual(month.normals.map(s => s.rows.slice(0, 2).map(n => [n.date, n.temp_high])), [
+    [['2021-03-01', 7], ['2021-03-02', 1]],
+    [['2021-03-01', 8], ['2021-03-02', 2]],
+  ]);
   // A week compared in 2020 alone is dated in 2020's ISO week 10, Monday first.
   const week = await get<AcrossYearsReply>('/api/across-years?unit=week&week=10');
-  assert.deepEqual(week.normals.map(n => n.date), eachDay('2020-03-02', '2020-03-08'));
+  assert.deepEqual(week.normals[0].rows.map(n => n.date), eachDay('2020-03-02', '2020-03-08'));
   // No year with data, no normal either.
   const none = await get<AcrossYearsReply>('/api/across-years?unit=day&month=7&day=1');
   assert.deepEqual(none.normals, []);
@@ -135,6 +139,8 @@ test('compare serves cached public data and the long-term normals, offline', asy
   const body = await get<CompareReply>('/api/compare?from=2020-03-01&to=2020-03-02');
   assert.equal(body.cached, true);
   assert.equal(body.public.length, 2);
-  assert.deepEqual(body.normals.map(n => [n.date, n.temp_high]), [['2020-03-01', 7], ['2020-03-02', 1]]);
-  assert.match(body.normals_label, /1991–2020/);
+  assert.deepEqual(body.normals.map(s => [s.label, s.rows.map(n => [n.date, n.temp_high])]), [
+    ['1991–2020', [['2020-03-01', 7], ['2020-03-02', 1]]],
+    ['2006–2025', [['2020-03-01', 8], ['2020-03-02', 2]]],
+  ]);
 });

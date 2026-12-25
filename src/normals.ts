@@ -12,12 +12,25 @@ import { type FieldRow, fieldRow, PUBLIC_FIELDS, type PublicField, type PublicRo
  */
 export type NormalRow = FieldRow<'md'>;
 
-/** The WMO standard reference period, from Open-Meteo's ERA5 archive. */
-export const NORMALS_PERIOD = {
-  from: '1991-01-01',
-  to: '2020-12-31',
-  label: '1991–2020 (ERA5)',
-};
+/**
+ * The reference periods a normal is taken over, both from Open-Meteo's ERA5
+ * archive: the WMO standard 30 years, and the latest 20 complete years, which
+ * sit a little warmer — the climate has moved since the standard period ended.
+ * `key` names each one's cache entry; the standard one keeps the bare location,
+ * so a table cached before the second period existed is still used.
+ */
+export interface NormalsPeriod {
+  key: 'standard' | 'recent';
+  from: string;
+  to: string;
+  /** "1991–2020" — what the views call it. */
+  label: string;
+}
+
+export const NORMALS_PERIODS: readonly NormalsPeriod[] = [
+  { key: 'standard', from: '1991-01-01', to: '2020-12-31', label: '1991–2020' },
+  { key: 'recent', from: '2006-01-01', to: '2025-12-31', label: '2006–2025' },
+];
 
 /**
  * Every `MM-DD` of a leap year, in calendar order — so 29 Feb has a slot.

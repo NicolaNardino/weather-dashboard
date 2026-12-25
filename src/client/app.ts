@@ -233,6 +233,14 @@ function clearView<T extends ChartSpecBase>(v: View<T>): void {
  */
 const UNMARKED_HOVER = { pointRadius: 0, pointHitRadius: 8, pointHoverRadius: 3 };
 
+/**
+ * How each of Baar's normals is drawn, in the order the server sends them: the
+ * standard 30 years finely dotted, the recent 20 in indigo with a longer dash,
+ * so the two read as a pair of references and apart from each other. The
+ * standard one's colour is the view's own (see each view).
+ */
+const normalDash = (i: number) => (i === 0 ? [2, 3] : [8, 3]);
+
 function series(
   type: string, label: string, data: (number | null)[], color: string, extra: any = {},
 ): any {
@@ -2042,26 +2050,29 @@ async function loadCompare(): Promise<void> {
   // once: the caption under the heading reports the same answer, and the two
   // each read the reply's own list again to reach it.
   const hasNormals = data.normals.length > 0;
+  const normalSides: CompareSide[] = data.normals.map((set, i) => ({
+    name: `Normal ${set.label}`,
+    head: `Normal <div class="small fw-normal text-muted">${set.label}</div>`,
+    color: i === 0 ? HUE.gray : RECENT_NORMAL_COLOR,
+    // Drawn without points, so it needs a hit area of its own or its value
+    // never shows on hover the way the other two sides' do.
+    extra: { borderDash: normalDash(i), ...UNMARKED_HOVER },
+    values: alignedTo(set.rows),
+  }));
   const sides: CompareSide[] = [
     { name: 'Me', head: 'My avg', color: HUE.sky, values: key => lastRows.map(r => r[key]) },
     {
       name: 'Baar', head: 'Baar avg', color: HUE.orange, extra: { borderDash: [5, 3] },
       values: alignedTo(data.public),
     },
-    ...(hasNormals
-      ? [{
-          name: 'Normal', head: 'Normal', color: HUE.gray,
-          // Drawn without points, so it needs a hit area of its own or its
-          // value never shows on hover the way the other two sides' do.
-          extra: { borderDash: [2, 3], ...UNMARKED_HOVER },
-          values: alignedTo(data.normals),
-        }]
-      : []),
+    ...normalSides,
   ];
 
   rangeLabel.textContent =
     range +
-    (hasNormals ? ` · Normal: Baar ${data.normals_label}` : ' · Long-term normal unavailable');
+    (hasNormals
+      ? ` · Normals: Baar ${data.normals.map(s => s.label).join(' and ')} (ERA5)`
+      : ' · Long-term normals unavailable');
 
   // Lines name their measure ("Me · High"); the bar chart has only one.
   drawCharts(COMPARE_VIEW, labels(lastRows), (m, type) =>
@@ -2069,10 +2080,10 @@ async function loadCompare(): Promise<void> {
       series(type, `${s.name}${m.series ? ` · ${m.series}` : ''}`, s.values(m.key), s.color, s.extra),
     ));
 
-  renderCompareSummary(sides);
+  renderCompareSummary(sides, data.normals.map(s => s.label));
 }
 
-function renderCompareSummary(sides: CompareSide[]): void {
+function renderCompareSummary(sides: CompareSide[], normals: string[]): void {
   // One decimal throughout — every measure compared here is a plain reading.
   const one = (n: number) => n.toFixed(1);
   // Every difference on this table is a plain subtraction between two of its
@@ -2090,7 +2101,8 @@ function renderCompareSummary(sides: CompareSide[]): void {
     // long-term normal: the "warmer / wetter than usual" reading.
     deltas: [
       diff('Me − Baar', 0, 1),
-      ...(sides.length > 2 ? [diff('Me vs normal', 0, 2), diff('Baar vs normal', 1, 2)] : []),
+      ...normals.flatMap((label, k) =>
+        [diff(`Me vs ${label}`, 0, 2 + k), diff(`Baar vs ${label}`, 1, 2 + k)]),
     ],
   });
 }
@@ -2160,6 +2172,9 @@ const YOY_STRIP = stripsIn('yoy-controls', YOY_UNITS);
 // A distinct colour per year across all the charts. Keyed by the year itself,
 // not its position in a reply: the unit charts omit a year with no data for the
 // period, and indexing by position then repainted every later year.
+/** The recent 20-year normal, in both views — no year's colour. */
+const RECENT_NORMAL_COLOR = HUE.indigo;
+
 /** Baar's long-term normal on the Across-Years charts — no year's colour. */
 const NORMAL_COLOR = '#e5e7eb';
 
@@ -2303,18 +2318,19 @@ async function loadYoy(): Promise<void> {
 
   // Baar's long-term normal on the same slots — dated in one year, so each of
   // its days falls on the slot that day takes.
-  const normalAt = onAxis(data.normals, spec.pos);
-  const normalLabel = `Baar normal ${data.normals_label}`;
+  const normalsAt = data.normals.map(set => ({ label: set.label, at: onAxis(set.rows, spec.pos) }));
 
   drawCharts(YOY_VIEW, xlabels, (metric, type) => {
     const plotted = byYear.map(at => at(positions, metric.get));
     const perYear = data.years.map((yb, i) =>
       series(type, String(yb.year), plotted[i], yearColor(yb.year)));
-    // Dotted, white and unmarked, so it reads as the climate reference rather
-    // than as another year or the mean of the years.
-    const normal = metric.normal && data.normals.length
-      ? [series('line', normalLabel, normalAt(positions, metric.normal).map(v => v ?? null),
-          NORMAL_COLOR, { borderDash: [2, 3], order: -2, ...UNMARKED_HOVER })]
+    // Dotted and unmarked, so each reads as a climate reference rather than as
+    // another year or the mean of the years.
+    const read = metric.normal;
+    const normal = read
+      ? normalsAt.map(({ label, at }, i) =>
+          series('line', `Baar ${label}`, at(positions, read), i === 0 ? NORMAL_COLOR : RECENT_NORMAL_COLOR,
+            { borderDash: normalDash(i), order: -2, ...UNMARKED_HOVER }))
       : [];
     if (data.years.length < 2) return [...perYear, ...normal];
     // The mean of every year that recorded the slot — the baseline a single
@@ -2340,8 +2356,8 @@ async function loadYoy(): Promise<void> {
 }
 
 function renderYoySummary(data: AcrossYearsReply): void {
-  // A trailing column for Baar's normal over the period, on the rows it has a
-  // figure for — when the normals table has been downloaded.
+  // A trailing column for each of Baar's normals over the period, on the rows
+  // it has a figure for — once that period's table has been downloaded.
   //
   // Taken over the days the latest year recorded, so its difference from that
   // year is like for like: a month still under way set against a whole month's
@@ -2349,16 +2365,17 @@ function renderYoySummary(data: AcrossYearsReply): void {
   const last = data.years.length - 1;
   const latest = data.years[last];
   const recorded = new Set(latest?.rows.map(r => r.date));
-  const normals = data.normals.filter(n => recorded.has(n.date));
-  const hasNormal = normals.length > 0;
-  const over = latest && isPartial(latest) ? ` · ${latest.year}'s ${plural(normals.length, 'day')}` : '';
-  const normalHead =
-    `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${data.normals_label}, over the ` +
-    `days ${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
-    `Baar normal</span><div class="small fw-normal text-muted">${data.normals_label}${over}</div>`;
+  const normals = data.normals
+    .map(set => ({ label: set.label, rows: set.rows.filter(n => recorded.has(n.date)) }))
+    .filter(set => set.rows.length > 0);
+  const normalHead = (set: { label: string; rows: PublicRow[] }) =>
+    `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${set.label}, over the days ` +
+    `${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
+    `Baar ${set.label}</span><div class="small fw-normal text-muted">` +
+    `${latest && isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal'}</div>`;
   renderDeltaTable(YOY_VIEW.table, {
     // Each year's head says how many of the period's days its figures cover.
-    columns: [...data.years.map(yearHead), ...(hasNormal ? [normalHead] : [])],
+    columns: [...data.years.map(yearHead), ...normals.map(normalHead)],
     metrics: YOY_SUMMARY,
     label: m => m.label,
     // A row names the stat card it reads, so both the accessor and the unit come
@@ -2368,7 +2385,7 @@ function renderYoySummary(data: AcrossYearsReply): void {
     // cell is what the table already shows for a figure it hasn't got.
     values: m => [
       ...data.years.map(y => (y.stats ? statValue(m.prefix, m.key, y.stats) : null)),
-      ...(hasNormal ? [m.normal?.(normals) ?? null] : []),
+      ...normals.map(set => m.normal?.(set.rows) ?? null),
     ],
     format: m => v => statText(m.prefix, m.key, v),
     // With ≥2 years, a trailing column shows the change from the earliest to the
@@ -2381,11 +2398,11 @@ function renderYoySummary(data: AcrossYearsReply): void {
             of: (earliest, latest) => round1(latest - earliest),
           }]
         : []),
-      // And the latest year against the normal: "warmer / wetter than usual".
-      ...(hasNormal
-        ? [<Delta>{ head: 'Δ latest−normal', pair: [last, last + 1],
-             of: (latest, normal) => round1(latest - normal) }]
-        : []),
+      // And the latest year against each normal: "warmer / wetter than usual".
+      ...normals.map((set, k) => <Delta>{
+        head: `Δ latest−${set.label}`, pair: [last, last + 1 + k],
+        of: (latest, normal) => round1(latest - normal),
+      }),
     ],
   });
 }
