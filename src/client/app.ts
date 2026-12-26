@@ -307,11 +307,19 @@ function onAxis<K, T>(items: readonly T[], slotOf: (item: T) => K) {
 const oneTo = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
 
 /**
+ * The total of a list. Named because the PDF captions need it beside the mean
+ * below — a bar chart is summarised by its total and every other chart by its
+ * average — and asked for it by spelling the reduce out a second time, in both
+ * arms of one ternary, so the same list was summed twice over to divide once.
+ */
+const total = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);
+
+/**
  * The arithmetic mean of a list. The heatmap's diverging scale pivots on it and
  * both overlaid views average a column of figures with it (through `meanOf`
  * below), and each spelled out the same `reduce((a, b) => a + b, 0) / length`.
  */
-const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
+const mean = (xs: number[]): number => total(xs) / xs.length;
 
 /**
  * The mean of the values that are actually there, or null when fewer than
@@ -2338,9 +2346,13 @@ async function loadYoy(): Promise<void> {
   // its days falls on the slot that day takes.
   const normalsAt = data.normals.map(set => ({ label: set.label, at: onAxis(set.rows, spec.pos) }));
 
+  // The year the PDF captions measure against the normals — asked once, beside
+  // the other things every chart reads, rather than inside the per-chart
+  // callback below, which answered it again for each of the eight measures.
+  const latestYear = data.years.at(-1)?.year;
+
   drawCharts(YOY_VIEW, xlabels, (metric, type) => {
     const plotted = byYear.map(at => at(positions, metric.get));
-    const latestYear = data.years.at(-1)?.year;
     const perYear = data.years.map((yb, i) => ({
       ...series(type, String(yb.year), plotted[i], yearColor(yb.year)),
       ...(yb.year === latestYear ? { pdf: { subject: String(yb.year) } } : {}),
@@ -2649,8 +2661,10 @@ function pdfCaption(chart: CaptionedChart, unit: string): string | null {
   const normals = sets.filter(d => d.pdf?.normal);
   const subjects = sets.filter(d => d.pdf?.subject);
   if (!normals.length || !subjects.length) return null;
-  const total = chart.config.type === 'bar';
-  const agg = (xs: number[]) => (total ? xs.reduce((a, b) => a + b, 0) : xs.reduce((a, b) => a + b, 0) / xs.length);
+  // A bar chart (precipitation) is summarised by its total, every other by its
+  // average — which is the only thing the two readings differ in.
+  const totals = chart.config.type === 'bar';
+  const agg = (xs: number[]) => (totals ? total(xs) : mean(xs));
   const fmt = (n: number) => `${round1(n)}${unit ? ` ${unit}` : ''}`;
   const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   return subjects.map(s => {
@@ -2662,7 +2676,7 @@ function pdfCaption(chart: CaptionedChart, unit: string): string | null {
       const d = agg(both.map(i => s.data[i] as number)) - agg(both.map(i => n.data[i] as number));
       return [`${fmt(Math.abs(d))} ${d >= 0 ? 'above' : 'below'} ${n.pdf?.normal}`];
     });
-    return `${s.pdf?.subject}: ${total ? 'total' : 'avg'} ${fmt(agg(own))}${vs.length ? ` — ${vs.join(', ')}` : ''}`;
+    return `${s.pdf?.subject}: ${totals ? 'total' : 'avg'} ${fmt(agg(own))}${vs.length ? ` — ${vs.join(', ')}` : ''}`;
   }).filter(Boolean).join(' · ') || null;
 }
 

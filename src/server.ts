@@ -111,6 +111,26 @@ const normalsFailedAt = new Map<NormalsPeriod['key'], number>();
 const NORMALS_RETRY_MS = 10 * 60_000;
 
 /**
+ * A period's cached normals when the table holds every calendar day, else null.
+ *
+ * A normal is only usable whole — the views read one row per day of the period
+ * being shown — so "have we got them" is this one question, and both readers
+ * below open with it. Each asked it itself, as a `queryNormals` under the
+ * cache key followed by a length test against `MD_AXIS`, so the rule for a
+ * complete table was stated twice and a half-written one would have had to be
+ * recognised in both.
+ */
+const completeNormals = (p: NormalsPeriod): NormalRow[] | null => {
+  const cached = queryNormals(normalsCacheKey(p));
+  return cached.length === MD_AXIS.length ? cached : null;
+};
+
+/** What a failed normals download is reported as — it is never fatal. */
+const warnNormals = (p: NormalsPeriod, err: unknown): void => {
+  console.warn(`Could not load the ${p.label} normals:`, err);
+};
+
+/**
  * Baar's daily normals over one reference period, from the local cache when it
  * is complete — otherwise downloaded once from the ERA5 archive (the period's
  * daily data in one request), reduced to one row per calendar day, and cached
@@ -118,8 +138,8 @@ const NORMALS_RETRY_MS = 10 * 60_000;
  * the network.
  */
 async function baarNormals(p: NormalsPeriod): Promise<NormalRow[]> {
-  const cached = queryNormals(normalsCacheKey(p));
-  if (cached.length === MD_AXIS.length) return cached;
+  const cached = completeNormals(p);
+  if (cached) return cached;
   if (Date.now() - (normalsFailedAt.get(p.key) ?? 0) < NORMALS_RETRY_MS) {
     throw new Error(`${p.label} normals download failed recently`);
   }
@@ -159,9 +179,9 @@ const normalsOver = (normals: readonly NormalRow[], from: string, to: string): P
  * one has them.
  */
 function cachedNormals(p: NormalsPeriod): NormalRow[] {
-  const cached = queryNormals(normalsCacheKey(p));
-  if (cached.length === MD_AXIS.length) return cached;
-  baarNormals(p).catch(err => console.warn(`Could not load the ${p.label} normals:`, err));
+  const cached = completeNormals(p);
+  if (cached) return cached;
+  baarNormals(p).catch(err => warnNormals(p, err));
   return [];
 }
 
@@ -298,7 +318,7 @@ app.get('/api/compare', async (req, res) => {
   // The long-term normal for each day of the window. They are optional: if
   // they can't be had (first use while offline), the comparison still works.
   const tables = await Promise.all(NORMALS_PERIODS.map(p => baarNormals(p).catch(err => {
-    console.warn(`Could not load the ${p.label} normals:`, err);
+    warnNormals(p, err);
     return [] as NormalRow[];
   })));
 
