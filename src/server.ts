@@ -125,11 +125,6 @@ const completeNormals = (p: NormalsPeriod): NormalRow[] | null => {
   return cached.length === MD_AXIS.length ? cached : null;
 };
 
-/** What a failed normals download is reported as — it is never fatal. */
-const warnNormals = (p: NormalsPeriod, err: unknown): void => {
-  console.warn(`Could not load the ${p.label} normals:`, err);
-};
-
 /**
  * Baar's daily normals over one reference period, from the local cache when it
  * is complete — otherwise downloaded once from the ERA5 archive (the period's
@@ -161,6 +156,22 @@ async function baarNormals(p: NormalsPeriod): Promise<NormalRow[]> {
 }
 
 /**
+ * A period's normals, or none at all: a failed download is reported and the
+ * reply goes without, because a normal is a reference line the comparison
+ * stands without (it cannot be had at all on a first use while offline).
+ *
+ * Both readers want exactly that, and each spelled the fallback out itself —
+ * the Compare route as a `.catch` returning a typed empty array, `cachedNormals`
+ * below as a bare `.catch` on a promise it drops — so "never fatal" was stated
+ * twice and the warning text's one caller was really two.
+ */
+const normalsOrNone = (p: NormalsPeriod): Promise<NormalRow[]> =>
+  baarNormals(p).catch((err): NormalRow[] => {
+    console.warn(`Could not load the ${p.label} normals:`, err);
+    return [];
+  });
+
+/**
  * The long-term normal for each day from `from` to `to`, dated, from a table of
  * calendar-day normals. A day the table lacks contributes nothing.
  */
@@ -181,7 +192,7 @@ const normalsOver = (normals: readonly NormalRow[], from: string, to: string): P
 function cachedNormals(p: NormalsPeriod): NormalRow[] {
   const cached = completeNormals(p);
   if (cached) return cached;
-  baarNormals(p).catch(err => warnNormals(p, err));
+  void normalsOrNone(p);
   return [];
 }
 
@@ -317,10 +328,7 @@ app.get('/api/compare', async (req, res) => {
 
   // The long-term normal for each day of the window. They are optional: if
   // they can't be had (first use while offline), the comparison still works.
-  const tables = await Promise.all(NORMALS_PERIODS.map(p => baarNormals(p).catch(err => {
-    warnNormals(p, err);
-    return [] as NormalRow[];
-  })));
+  const tables = await Promise.all(NORMALS_PERIODS.map(normalsOrNone));
 
   // Every reply pairs my rows with the public ones over the same window, and
   // says where the public side came from (see ORIGIN).
