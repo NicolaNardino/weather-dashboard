@@ -222,6 +222,20 @@ function clearView<T extends ChartSpecBase>(v: View<T>): void {
 }
 
 /**
+ * A line drawn without point markers that still answers hover: Chart.js finds a
+ * hovered value by its point, and a radius of 0 left a point nothing could hit.
+ */
+const UNMARKED_HOVER = { pointRadius: 0, pointHitRadius: 8, pointHoverRadius: 3 };
+
+/**
+ * How each of Baar's normals is drawn, in the order the server sends them: the
+ * standard 30 years finely dotted, the recent 20 in indigo with a longer dash,
+ * so the two read as a pair of references and apart from each other. The
+ * standard one's colour is the view's own (see each view).
+ */
+const normalDash = (i: number) => (i === 0 ? [2, 3] : [8, 3]);
+
+/**
  * One dataset in a chart that can be drawn either way: a translucent bar, or a
  * line with the shared styling (which `extra` overrides). Every chart on the
  * page picks between the two forms per metric, and each spelled the same
@@ -238,20 +252,6 @@ function clearView<T extends ChartSpecBase>(v: View<T>): void {
  * case, and it had to restate `type: 'line'` as an override beside the `'line'`
  * it already asked for here.
  */
-/**
- * A line drawn without point markers that still answers hover: Chart.js finds a
- * hovered value by its point, and a radius of 0 left a point nothing could hit.
- */
-const UNMARKED_HOVER = { pointRadius: 0, pointHitRadius: 8, pointHoverRadius: 3 };
-
-/**
- * How each of Baar's normals is drawn, in the order the server sends them: the
- * standard 30 years finely dotted, the recent 20 in indigo with a longer dash,
- * so the two read as a pair of references and apart from each other. The
- * standard one's colour is the view's own (see each view).
- */
-const normalDash = (i: number) => (i === 0 ? [2, 3] : [8, 3]);
-
 function series(
   type: string, label: string, data: (number | null)[], color: string, extra: any = {},
 ): any {
@@ -2671,9 +2671,16 @@ function pdfCaption(chart: CaptionedChart, unit: string): string | null {
     const own = s.data.filter(isNum);
     if (!own.length) return null;
     const vs = normals.flatMap(n => {
-      const both = s.data.flatMap((v, i) => (isNum(v) && isNum(n.data[i]) ? [i] : []));
+      // The days both series have a figure for, as pairs. Collected as a list
+      // of indexes into the two series, each day was then read back out of both
+      // of them — twice over, under a cast asserting the very thing the pairing
+      // test had just established.
+      const both = s.data.flatMap((v, i) => {
+        const against = n.data[i];
+        return isNum(v) && isNum(against) ? [[v, against] as const] : [];
+      });
       if (!both.length) return [];
-      const d = agg(both.map(i => s.data[i] as number)) - agg(both.map(i => n.data[i] as number));
+      const d = agg(both.map(([mine]) => mine)) - agg(both.map(([, normal]) => normal));
       return [`${fmt(Math.abs(d))} ${d >= 0 ? 'above' : 'below'} ${n.pdf?.normal}`];
     });
     return `${s.pdf?.subject}: ${totals ? 'total' : 'avg'} ${fmt(agg(own))}${vs.length ? ` — ${vs.join(', ')}` : ''}`;
