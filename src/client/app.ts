@@ -599,7 +599,16 @@ function localDate(iso: string): Date {
   return new Date(y, m - 1, d);
 }
 
-/** createElement + property assignment + children, in one expression. */
+/**
+ * createElement + property assignment + children, in one expression — the one
+ * place this page builds a DOM node.
+ *
+ * The PDF export hand-rolled the same three steps four times over, each as a
+ * `createElement` bound to a name only so the next two or three statements
+ * could assign to it: the CDN `<script>` tag, the per-page canvas slice, and
+ * the caption and note it adds under the charts. A node's tag and what is on
+ * it then read as a short block to follow rather than as the one thing it is.
+ */
 function mkEl<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Partial<HTMLElementTagNameMap[K]> = {},
@@ -2531,7 +2540,12 @@ async function loadYtd(): Promise<void> {
         { pointRadius: 0, tension: 0, spanGaps: true, borderWidth: 2 });
     }),
   }, {
-    interaction: { mode: 'index', intersect: false },
+    // This chart overlays a line per year on one Jan–Dec axis, so a tooltip for
+    // the point under the pointer would report one year where the question is
+    // how the years compare on that day — the same reading the two comparison
+    // views already ask for by name (see HOVER_BY_DAY), and which this spelled
+    // out a third time as its own `interaction` block.
+    ...HOVER_BY_DAY,
     scales: {
       // One tick per month, on its first day — and a grid line only there,
       // rather than one per day.
@@ -2558,11 +2572,13 @@ let pdfLibs: Promise<void> | null = null;
 
 function loadScript(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`could not load ${src}`));
-    document.head.append(s);
+    // Nothing is fetched until the tag is in the document, so the handlers are
+    // in place before the load can start.
+    document.head.append(mkEl('script', {
+      src,
+      onload: () => resolve(),
+      onerror: () => reject(new Error(`could not load ${src}`)),
+    }));
   });
 }
 
@@ -2628,9 +2644,7 @@ async function exportPdf(root: HTMLElement, filename: string): Promise<void> {
       const b = breaks.filter(v => v > y + pagePx * 0.3 && v <= end).at(-1);
       if (b !== undefined) end = b;
     }
-    const slice = document.createElement('canvas');
-    slice.width = canvas.width;
-    slice.height = Math.ceil(end - y);
+    const slice = mkEl('canvas', { width: canvas.width, height: Math.ceil(end - y) });
     const ctx = slice.getContext('2d');
     if (!ctx) throw new Error('this browser cannot draw the page');
     ctx.drawImage(canvas, 0, -y);
@@ -2704,18 +2718,17 @@ async function withPdfCaptions<T>(root: HTMLElement, body: () => Promise<T>): Pr
     const title = canvas.closest('.card')?.querySelector('.card-title')?.textContent ?? '';
     const caption = pdfCaption(chart, /\(([^)]+)\)\s*$/.exec(title)?.[1] ?? '');
     if (!caption) continue;
-    const div = document.createElement('div');
-    div.className = 'small text-light mt-2';
-    div.textContent = caption;
+    const div = mkEl('div', { className: 'small text-light mt-2', textContent: caption });
     canvas.after(div);
     added.push(div);
   }
   if (added.length) {
-    const note = document.createElement('div');
-    note.className = 'small text-muted mb-2';
-    note.textContent =
-      `Exported ${new Date().toLocaleString()}. Under each chart: how far it sits from Baar's long-term ` +
-      'normals (ERA5), over the days both have — precipitation as totals, other measures as averages.';
+    const note = mkEl('div', {
+      className: 'small text-muted mb-2',
+      textContent:
+        `Exported ${new Date().toLocaleString()}. Under each chart: how far it sits from Baar's long-term ` +
+        'normals (ERA5), over the days both have — precipitation as totals, other measures as averages.',
+    });
     root.firstElementChild?.after(note);
     added.push(note);
   }
