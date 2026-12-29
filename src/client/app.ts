@@ -408,6 +408,19 @@ const th = (content: string | number) => cell('th', content);
 const tr = (cells: string[]) => `<tr>${cells.join('')}</tr>`;
 
 /**
+ * A column head with a second line under it — what every compared column on the
+ * two summary tables carries: a year with how many of the period's days it
+ * holds, a normal with its reference period, Baar's normal with the days it was
+ * taken over. All three spelled the same `<div class="small fw-normal …">` out,
+ * so the one thing that makes a line a column's sub-head lived in three places.
+ *
+ * `tone` is all that varies: a year short of the period's days says so in
+ * warning amber, and everything else is muted.
+ */
+const colHead = (main: string, sub: string, tone = 'text-muted'): string =>
+  `${main}<div class="${cx('small fw-normal', tone)}">${sub}</div>`;
+
+/**
  * Fill a table card rendered by `renderTableCard`: one `<th>` per header label,
  * then one row per item. The `-head` / `-body` ids pairing the two halves with
  * their card were spelled out at eight call sites, and because each half was
@@ -2103,7 +2116,7 @@ async function loadCompare(): Promise<void> {
   const normalSides: CompareSide[] = data.normals.map((set, i) => ({
     name: `Normal ${set.label}`,
     normal: set.label,
-    head: `Normal <div class="small fw-normal text-muted">${set.label}</div>`,
+    head: colHead('Normal', set.label),
     ...normalStyle(i, HUE.gray),
     values: alignedTo(set.rows),
   }));
@@ -2172,8 +2185,11 @@ const isPartial = (y: YearBlock): boolean => y.days.recorded < y.days.total;
 
 /** A year's column head: the year, and how many of the period's days it holds. */
 const yearHead = (y: YearBlock): string =>
-  `${y.year}<div class="${cx('small fw-normal', isPartial(y) ? 'text-warning' : 'text-muted')}">` +
-  `${y.days.recorded}/${plural(y.days.total, 'day')}</div>`;
+  colHead(
+    String(y.year),
+    `${y.days.recorded}/${plural(y.days.total, 'day')}`,
+    isPartial(y) ? 'text-warning' : 'text-muted',
+  );
 
 /**
  * One entry per comparison unit — its `ControlStrip` (label, value pickers and
@@ -2292,7 +2308,7 @@ const YOY_SUMMARY: {
   { label: 'Wind max',     prefix: 'wind',   key: 'high' },
   { label: 'Pressure avg', prefix: 'pres',   key: 'avg' },
   { label: 'Precip total', prefix: 'precip', key: 'total',
-    normal: ns => (ns.length ? round1(ns.reduce((s, n) => s + (n.precip ?? 0), 0)) : null) },
+    normal: ns => (ns.length ? round1(total(ns.map(n => n.precip ?? 0))) : null) },
   { label: 'Rain days',    prefix: 'rain',   key: 'days' },
   { label: 'Rain days %',  prefix: 'rain',   key: 'pct' },
   { label: 'Longest wet spell', prefix: 'spell', key: 'wet' },
@@ -2428,10 +2444,12 @@ function renderYoySummary(data: AcrossYearsReply): void {
     .map(set => ({ label: set.label, rows: set.rows.filter(n => recorded.has(n.date)) }))
     .filter(set => set.rows.length > 0);
   const normalHead = (set: { label: string; rows: PublicRow[] }) =>
-    `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${set.label}, over the days ` +
-    `${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
-    `Baar ${set.label}</span><div class="small fw-normal text-muted">` +
-    `${latest && isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal'}</div>`;
+    colHead(
+      `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${set.label}, over the days ` +
+        `${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
+        `Baar ${set.label}</span>`,
+      latest && isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal',
+    );
   renderDeltaTable(YOY_VIEW.table, {
     // Each year's head says how many of the period's days its figures cover.
     columns: [...data.years.map(yearHead), ...normals.map(normalHead)],
