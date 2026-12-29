@@ -222,20 +222,6 @@ function clearView<T extends ChartSpecBase>(v: View<T>): void {
 }
 
 /**
- * A line drawn without point markers that still answers hover: Chart.js finds a
- * hovered value by its point, and a radius of 0 left a point nothing could hit.
- */
-const UNMARKED_HOVER = { pointRadius: 0, pointHitRadius: 8, pointHoverRadius: 3 };
-
-/**
- * How each of Baar's normals is drawn, in the order the server sends them: the
- * standard 30 years finely dotted, the recent 20 in indigo with a longer dash,
- * so the two read as a pair of references and apart from each other. The
- * standard one's colour is the view's own (see each view).
- */
-const normalDash = (i: number) => (i === 0 ? [2, 3] : [8, 3]);
-
-/**
  * One dataset in a chart that can be drawn either way: a translucent bar, or a
  * line with the shared styling (which `extra` overrides). Every chart on the
  * page picks between the two forms per metric, and each spelled the same
@@ -420,6 +406,19 @@ const td = (content: string | number, cls = '') => cell('td', content, cls);
 // Headers carry no class anywhere on the page, so `th` doesn't offer one.
 const th = (content: string | number) => cell('th', content);
 const tr = (cells: string[]) => `<tr>${cells.join('')}</tr>`;
+
+/**
+ * A column head with a second line under it — what every compared column on the
+ * two summary tables carries: a year with how many of the period's days it
+ * holds, a normal with its reference period, Baar's normal with the days it was
+ * taken over. All three spelled the same `<div class="small fw-normal …">` out,
+ * so the one thing that makes a line a column's sub-head lived in three places.
+ *
+ * `tone` is all that varies: a year short of the period's days says so in
+ * warning amber, and everything else is muted.
+ */
+const colHead = (main: string, sub: string, tone = 'text-muted'): string =>
+  `${main}<div class="${cx('small fw-normal', tone)}">${sub}</div>`;
 
 /**
  * Fill a table card rendered by `renderTableCard`: one `<th>` per header label,
@@ -1803,6 +1802,36 @@ importBtn.addEventListener('click', async () => {
   }
 });
 
+/**
+ * How the i-th of Baar's normals is drawn, in the order the server sends them:
+ * the standard 30 years finely dotted in the view's own colour, the recent 20
+ * in indigo with a longer dash, so the two read as a pair of references and
+ * apart from each other. Both are lines without point markers — Chart.js finds
+ * a hovered value by its point, so a radius of 0 needs a hit area of its own or
+ * the value never shows on hover the way a plotted series' does.
+ *
+ * Both comparison views draw them, and only the dash was named: each view
+ * spelled out the same `i === 0 ? … : RECENT_NORMAL_COLOR` ternary and the same
+ * `{ borderDash: normalDash(i), ...UNMARKED_HOVER }` pair beside it — so which
+ * reference period is which, and that a normal is drawn unmarked, were stated
+ * twice over, a thousand lines apart.
+ */
+const RECENT_NORMAL_COLOR = HUE.indigo;
+
+/** The standard normal's own colour in each view: near-white over the
+    Across-Years year lines, grey beside the two Compare sides. */
+const NORMAL_COLOR = '#e5e7eb';
+
+const normalStyle = (i: number, first: string) => ({
+  color: i === 0 ? first : RECENT_NORMAL_COLOR,
+  extra: {
+    borderDash: i === 0 ? [2, 3] : [8, 3],
+    pointRadius: 0,
+    pointHitRadius: 8,
+    pointHoverRadius: 3,
+  },
+});
+
 // --- Compare vs public service (Baar) ---
 // The four measures both sources carry. One entry drives that measure's chart
 // card, the chart itself (`cmp-<id>`) *and* its summary-table row; they used to
@@ -2080,15 +2109,15 @@ async function loadCompare(): Promise<void> {
   // their order and the condition for the third all read in one place. Asked
   // once: the caption under the heading reports the same answer, and the two
   // each read the reply's own list again to reach it.
-  const hasNormals = data.normals.length > 0;
+  // The labels, read once: the caption under the heading lists them, the
+  // summary's difference columns are headed by them, and whether there are any
+  // is the same question. Each of the three walked `data.normals` again.
+  const normalLabels = data.normals.map(s => s.label);
   const normalSides: CompareSide[] = data.normals.map((set, i) => ({
     name: `Normal ${set.label}`,
     normal: set.label,
-    head: `Normal <div class="small fw-normal text-muted">${set.label}</div>`,
-    color: i === 0 ? HUE.gray : RECENT_NORMAL_COLOR,
-    // Drawn without points, so it needs a hit area of its own or its value
-    // never shows on hover the way the other two sides' do.
-    extra: { borderDash: normalDash(i), ...UNMARKED_HOVER },
+    head: colHead('Normal', set.label),
+    ...normalStyle(i, HUE.gray),
     values: alignedTo(set.rows),
   }));
   const sides: CompareSide[] = [
@@ -2102,8 +2131,8 @@ async function loadCompare(): Promise<void> {
 
   rangeLabel.textContent =
     range +
-    (hasNormals
-      ? ` · Normals: Baar ${data.normals.map(s => s.label).join(' and ')} (ERA5)`
+    (normalLabels.length
+      ? ` · Normals: Baar ${normalLabels.join(' and ')} (ERA5)`
       : ' · Long-term normals unavailable');
 
   // Lines name their measure ("Me · High"); the bar chart has only one.
@@ -2114,7 +2143,7 @@ async function loadCompare(): Promise<void> {
       pdf: s.normal ? { normal: s.normal } : { subject: s.name },
     })));
 
-  renderCompareSummary(sides, data.normals.map(s => s.label));
+  renderCompareSummary(sides, normalLabels);
 }
 
 function renderCompareSummary(sides: CompareSide[], normals: string[]): void {
@@ -2156,8 +2185,11 @@ const isPartial = (y: YearBlock): boolean => y.days.recorded < y.days.total;
 
 /** A year's column head: the year, and how many of the period's days it holds. */
 const yearHead = (y: YearBlock): string =>
-  `${y.year}<div class="${cx('small fw-normal', isPartial(y) ? 'text-warning' : 'text-muted')}">` +
-  `${y.days.recorded}/${plural(y.days.total, 'day')}</div>`;
+  colHead(
+    String(y.year),
+    `${y.days.recorded}/${plural(y.days.total, 'day')}`,
+    isPartial(y) ? 'text-warning' : 'text-muted',
+  );
 
 /**
  * One entry per comparison unit — its `ControlStrip` (label, value pickers and
@@ -2206,12 +2238,6 @@ const YOY_STRIP = stripsIn('yoy-controls', YOY_UNITS);
 // A distinct colour per year across all the charts. Keyed by the year itself,
 // not its position in a reply: the unit charts omit a year with no data for the
 // period, and indexing by position then repainted every later year.
-/** The recent 20-year normal, in both views — no year's colour. */
-const RECENT_NORMAL_COLOR = HUE.indigo;
-
-/** Baar's long-term normal on the Across-Years charts — no year's colour. */
-const NORMAL_COLOR = '#e5e7eb';
-
 const YEAR_COLORS = [HUE.sky, HUE.orange, HUE.green, HUE.pink, HUE.amber, HUE.violet];
 const yearColor = (year: number) => YEAR_COLORS[year % YEAR_COLORS.length];
 
@@ -2282,7 +2308,7 @@ const YOY_SUMMARY: {
   { label: 'Wind max',     prefix: 'wind',   key: 'high' },
   { label: 'Pressure avg', prefix: 'pres',   key: 'avg' },
   { label: 'Precip total', prefix: 'precip', key: 'total',
-    normal: ns => (ns.length ? round1(ns.reduce((s, n) => s + (n.precip ?? 0), 0)) : null) },
+    normal: ns => (ns.length ? round1(total(ns.map(n => n.precip ?? 0))) : null) },
   { label: 'Rain days',    prefix: 'rain',   key: 'days' },
   { label: 'Rain days %',  prefix: 'rain',   key: 'pct' },
   { label: 'Longest wet spell', prefix: 'spell', key: 'wet' },
@@ -2370,12 +2396,16 @@ async function loadYoy(): Promise<void> {
     // another year or the mean of the years.
     const read = metric.normal;
     const normal = read
-      ? normalsAt.map(({ label, at }, i) =>
-          ({
-            ...series('line', `Baar ${label}`, at(positions, read), i === 0 ? NORMAL_COLOR : RECENT_NORMAL_COLOR,
-              { borderDash: normalDash(i), order: -2, ...UNMARKED_HOVER }),
+      ? normalsAt.map(({ label, at }, i) => {
+          const { color, extra } = normalStyle(i, NORMAL_COLOR);
+          return {
+            // Drawn under the years (`order: -2`), which is all this view adds
+            // to how a normal looks.
+            ...series('line', `Baar ${label}`, at(positions, read), color,
+              { ...extra, order: -2 }),
             pdf: { normal: label },
-          }))
+          };
+        })
       : [];
     if (data.years.length < 2) return [...perYear, ...normal];
     // The mean of every year that recorded the slot — the baseline a single
@@ -2414,10 +2444,12 @@ function renderYoySummary(data: AcrossYearsReply): void {
     .map(set => ({ label: set.label, rows: set.rows.filter(n => recorded.has(n.date)) }))
     .filter(set => set.rows.length > 0);
   const normalHead = (set: { label: string; rows: PublicRow[] }) =>
-    `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${set.label}, over the days ` +
-    `${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
-    `Baar ${set.label}</span><div class="small fw-normal text-muted">` +
-    `${latest && isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal'}</div>`;
+    colHead(
+      `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${set.label}, over the days ` +
+        `${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
+        `Baar ${set.label}</span>`,
+      latest && isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal',
+    );
   renderDeltaTable(YOY_VIEW.table, {
     // Each year's head says how many of the period's days its figures cover.
     columns: [...data.years.map(yearHead), ...normals.map(normalHead)],
