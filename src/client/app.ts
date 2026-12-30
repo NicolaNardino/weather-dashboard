@@ -1917,6 +1917,24 @@ const deltaCell = (diff: number | null, fmt: (n: number) => string): string =>
 interface Delta { head: string; pair: [number, number]; of: (a: number, b: number) => number }
 
 /**
+ * A difference column over two of the table's columns: column `a` less column
+ * `b` (-1 for the last), rounded by `round` where the view rounds at all.
+ *
+ * Every difference on both comparison tables is that one subtraction, and each
+ * view said so its own way: Compare kept a local builder that took the pair in
+ * the order it subtracts them, while Across Years wrote two `Delta` literals
+ * with their columns the other way round and the rounding spelled out inside
+ * each `of` — so one subtraction read as three rules, one of them reversed,
+ * and the two literals needed a cast to be read as deltas at all.
+ */
+const diffCol = (
+  head: string,
+  a: number,
+  b: number,
+  round: (d: number) => number = d => d,
+): Delta => ({ head, pair: [a, b], of: (x, y) => round(x - y) });
+
+/**
  * A comparison summary table: one row per metric, one column per thing being
  * compared, and trailing signed differences between pairs of those columns.
  * Both comparison views are exactly this — mine-vs-Baar over two columns,
@@ -1925,9 +1943,9 @@ interface Delta { head: string; pair: [number, number]; of: (a: number, b: numbe
  * same "only when both ends are there" guard around its difference.
  *
  * Each delta names the two columns it compares by `Array.prototype.at` index
- * (-1 for the last) and takes the difference itself, because the views take it
- * in opposite directions (mine − theirs; latest − earliest) and only one of
- * them rounds; `of` is handed both ends already known to be present.
+ * (-1 for the last) and combines them itself — `diffCol` above is the one
+ * combination either view asks for; `of` is handed both ends already known to
+ * be present.
  */
 function renderDeltaTable<T>(
   id: string,
@@ -2149,10 +2167,6 @@ async function loadCompare(): Promise<void> {
 function renderCompareSummary(sides: CompareSide[], normals: string[]): void {
   // One decimal throughout — every measure compared here is a plain reading.
   const one = (n: number) => n.toFixed(1);
-  // Every difference on this table is a plain subtraction between two of its
-  // columns; only which two differ, which is what the three entries below say.
-  const diff = (head: string, a: number, b: number): Delta =>
-    ({ head, pair: [a, b], of: (x, y) => x - y });
 
   renderDeltaTable(COMPARE_VIEW.table, {
     columns: sides.map(s => s.head),
@@ -2163,9 +2177,9 @@ function renderCompareSummary(sides: CompareSide[], normals: string[]): void {
     // Mine against Baar, then — when the normals loaded — each against the
     // long-term normal: the "warmer / wetter than usual" reading.
     deltas: [
-      diff('Me − Baar', 0, 1),
+      diffCol('Me − Baar', 0, 1),
       ...normals.flatMap((label, k) =>
-        [diff(`Me vs ${label}`, 0, 2 + k), diff(`Baar vs ${label}`, 1, 2 + k)]),
+        [diffCol(`Me vs ${label}`, 0, 2 + k), diffCol(`Baar vs ${label}`, 1, 2 + k)]),
     ],
   });
 }
@@ -2468,18 +2482,9 @@ function renderYoySummary(data: AcrossYearsReply): void {
     // With ≥2 years, a trailing column shows the change from the earliest to the
     // latest year — the headline "how did this period differ" number.
     deltas: [
-      ...(data.years.length >= 2
-        ? [<Delta>{
-            head: 'Δ latest−earliest',
-            pair: [0, last],
-            of: (earliest, latest) => round1(latest - earliest),
-          }]
-        : []),
+      ...(data.years.length >= 2 ? [diffCol('Δ latest−earliest', last, 0, round1)] : []),
       // And the latest year against each normal: "warmer / wetter than usual".
-      ...normals.map((set, k) => <Delta>{
-        head: `Δ latest−${set.label}`, pair: [last, last + 1 + k],
-        of: (latest, normal) => round1(latest - normal),
-      }),
+      ...normals.map((set, k) => diffCol(`Δ latest−${set.label}`, last, last + 1 + k, round1)),
     ],
   });
 }
