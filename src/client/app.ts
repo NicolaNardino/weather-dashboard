@@ -330,6 +330,23 @@ const meanOf = (values: readonly (number | null)[], min = 1): number | null => {
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 
 /**
+ * `meanOf` to one decimal place, a missing mean staying missing — which is
+ * every mean this page reports, the two comparison views printing to one place
+ * throughout.
+ *
+ * Three places asked for it and each wrote the pair out: the Across-Years mean
+ * line and that view's mean-temperature row both bound the mean to a name only
+ * to test it for null and round it, and the normals' own mean temperature —
+ * the midpoint of a day's high and low — spelled the null test out a third way,
+ * as "either end missing", which is the very rule `min` already states. A
+ * midpoint IS the mean of the two ends, so saying so needs no third spelling.
+ */
+const mean1 = (values: readonly (number | null)[], min = 1): number | null => {
+  const m = meanOf(values, min);
+  return m == null ? null : round1(m);
+};
+
+/**
  * "3 days" / "1 day" — a count with its noun agreeing. Four places on the page
  * say how many days something lasted (the spell text, both coverage messages
  * and the stat cards that report a count of days) and each carried its own
@@ -2287,9 +2304,11 @@ const yoyField = (field: Field, label: string, rest: Partial<YoyMetric> = {}): Y
  * The normal's daily mean temperature, taken as the midpoint of its high and
  * low: the archive the normals come from stores only those two, and the
  * midpoint reads a few tenths off a true 24-hour mean.
+ *
+ * The midpoint of two readings is their mean, and `min: 2` is "only with both"
+ * — which is what the hand-written "either end missing" test said.
  */
-const normalMid = (n: PublicRow): number | null =>
-  n.temp_high == null || n.temp_low == null ? null : round1((n.temp_high + n.temp_low) / 2);
+const normalMid = (n: PublicRow): number | null => mean1([n.temp_high, n.temp_low], 2);
 
 const YOY_METRICS: YoyMetric[] = [
   yoyField('temp_avg', 'Temp Avg', { normal: normalMid }),
@@ -2315,7 +2334,7 @@ const YOY_SUMMARY: {
   normal?: (normals: PublicRow[]) => number | null;
 }[] = [
   { label: 'Temp avg',     prefix: 'temp',   key: 'avg',
-    normal: ns => { const m = meanOf(ns.map(normalMid)); return m == null ? null : round1(m); } },
+    normal: ns => mean1(ns.map(normalMid)) },
   { label: 'Temp high',    prefix: 'temp',   key: 'high' },
   { label: 'Temp low',     prefix: 'temp',   key: 'low' },
   { label: 'Humidity avg', prefix: 'hum',    key: 'avg' },
@@ -2428,10 +2447,7 @@ async function loadYoy(): Promise<void> {
     // only where at least two years did, since the "mean" of one year is just
     // that year's line again. Always a dashed line, even over the
     // precipitation bars, so it reads as a reference rather than another year.
-    const meanLine = positions.map((_, slot) => {
-      const m = meanOf(plotted.map(values => values[slot]), 2);
-      return m == null ? null : round1(m);
-    });
+    const meanLine = positions.map((_, slot) => mean1(plotted.map(values => values[slot]), 2));
     return [
       ...perYear,
       series('line', `Mean of ${data.years.length} years`, meanLine, HUE.gray, {
