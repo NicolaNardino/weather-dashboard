@@ -144,12 +144,16 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
   // Its PDF export renders the view and hands back a non-empty PDF file. The
   // libraries come from the CDN on the first click, hence the longer wait.
   await step('across years PDF', async () => {
-    const download = page.waitForEvent('download', { timeout: WAIT_MS * 4 });
+    // The waiter goes up before the click, or the download can land first; the
+    // file it hands back is then named once. Held as the pending promise, the
+    // two things this case reads off it — the file to sniff and the name to
+    // log — each awaited it again, so one download read as three.
+    const pending = page.waitForEvent('download', { timeout: WAIT_MS * 4 });
     await page.click('#yoy-pdf');
-    const file = await (await download).path();
-    const head = fs.readFileSync(file).subarray(0, 5).toString();
+    const download = await pending;
+    const head = fs.readFileSync(await download.path()).subarray(0, 5).toString();
     if (head !== '%PDF-') throw new Error(`download is not a PDF (starts "${head}")`);
-    console.log(`  across years PDF: ${(await download).suggestedFilename()}`);
+    console.log(`  across years PDF: ${download.suggestedFilename()}`);
   });
 
   await browser.close();
