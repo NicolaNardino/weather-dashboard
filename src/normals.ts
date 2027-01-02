@@ -1,5 +1,7 @@
 import { eachDay, mdOf } from './dates';
-import { type FieldRow, fieldRow, PUBLIC_FIELDS, type PublicField, type PublicRow, round } from './db';
+import {
+  type FieldRow, fieldRow, mean, PUBLIC_FIELDS, type PublicField, type PublicRow, round,
+} from './db';
 
 /**
  * Long-term daily normals: for each calendar day (`MM-DD`), the mean of every
@@ -57,10 +59,14 @@ export const MD_AXIS: string[] = eachDay('2024-01-01', '2024-12-31').map(mdOf);
  * through the loop as two mutable locals and a `continue` — so dropping the
  * missing values first and dividing what is left says the same thing in the two
  * steps this comment describes it as.
+ *
+ * Dividing is `mean` from db.ts, beside the `round` this module already reads
+ * from there: what is its own here is the skipping, not the arithmetic, and the
+ * stat cards average their own columns with the very same rule.
  */
 const meanOf = (values: readonly (number | null)[]): number | null => {
   const present = values.filter((v): v is number => v != null);
-  return present.length ? present.reduce((a, b) => a + b, 0) / present.length : null;
+  return present.length ? mean(present) : null;
 };
 
 /**

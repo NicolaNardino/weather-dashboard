@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { row } from './test/helpers';
 import {
-  aggregateStats, climateDays, longestSpell, monthWindow, rainDays, weekWindow,
+  aggregateStats, climateDays, DAY_IS, longestSpell, monthWindow, rainDays, weekWindow,
   type WeatherRow, yearWindow,
 } from './db';
 
@@ -10,16 +10,16 @@ const wet = (date: string, precip = 2) => row(date, { precip });
 
 /**
  * What `longestSpell` is asked about below: a day that saw any rain, and its
- * negation. The predicate is `DAY_IS.rainy`'s own definition, which this file
- * restated inline at each of its five calls — so a threshold the module owns
- * was written out five more times, in the one place that would have to agree
- * with it if it ever moved off zero.
+ * negation. Both come from `DAY_IS`, the module's own table of day kinds —
+ * this file restated `precip > 0` inline at each of its five calls, so a
+ * threshold the module owns was written out five more times in the one place
+ * that would have to agree with it if it ever moved off zero.
  *
  * A dry day is the negation, as `aggregateStats` already measures its dry
  * spell: spelled out as `precip === 0` it was a second threshold rather than
  * the absence of the first.
  */
-const rainy = (r: WeatherRow) => r.precip > 0;
+const rainy = DAY_IS.rainy;
 const dry = (r: WeatherRow) => !rainy(r);
 
 test('aggregateStats is null for no rows', () => {
