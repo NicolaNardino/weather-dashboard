@@ -272,6 +272,19 @@ export const upsertNormals = (location: string, rows: NormalRow[]): void =>
  */
 export const round = (v: number, dp = 2): number => Math.round(v * 10 ** dp) / 10 ** dp;
 
+/**
+ * The total of a list of numbers, and their arithmetic mean.
+ *
+ * The other arithmetic rule this side of the app shares, and the one place it
+ * was still spelled out per caller: the stat cards below divided their own
+ * per-measure `reduce` by the row count, and the long-term normals in
+ * normals.ts carried a second `reduce((a, b) => a + b, 0) / length` of their
+ * own. The front-end already names the pair for exactly this reason.
+ */
+export const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+
+export const mean = (xs: readonly number[]): number => sum(xs) / xs.length;
+
 export function aggregateStats(rows: WeatherRow[]): Stats | null {
   if (!rows.length) return null;
 
@@ -280,16 +293,16 @@ export function aggregateStats(rows: WeatherRow[]): Stats | null {
   type Get = (r: WeatherRow) => number;
   const max = (f: Get) => Math.max(...rows.map(f));
   const min = (f: Get) => Math.min(...rows.map(f));
-  const sum = (f: Get) => rows.reduce((a, r) => a + f(r), 0);
-  const avg = (f: Get, dp = 1) => round(sum(f) / rows.length, dp);
+  const avg = (f: Get, dp = 1) => round(mean(rows.map(f)), dp);
 
   // Every <prefix>_high/_low pair aggregates the same way — the period's
-  // extremes around a mean. Only the mean differs: three measures average their
-  // stored daily average, while pressure has none and takes each day's mid-point
-  // instead, which used to mean spelling that whole group out a second time.
-  const triple = (p: 'temp' | 'hum' | 'dew' | 'pres', mean: Get, dp = 1) => ({
+  // extremes around a mean. Only the middle reading differs: three measures
+  // average their stored daily average, while pressure has none and takes each
+  // day's mid-point instead, which used to mean spelling that whole group out a
+  // second time.
+  const triple = (p: 'temp' | 'hum' | 'dew' | 'pres', middle: Get, dp = 1) => ({
     high: max(r => r[`${p}_high`]),
-    avg:  avg(mean, dp),
+    avg:  avg(middle, dp),
     low:  min(r => r[`${p}_low`]),
   });
 
@@ -307,7 +320,7 @@ export function aggregateStats(rows: WeatherRow[]): Stats | null {
     pressure: triple('pres', r => (r.pres_high + r.pres_low) / 2, 2),
     dew: triple('dew', r => r.dew_avg),
     precip: {
-      total: round(sum(r => r.precip)),
+      total: round(sum(rows.map(r => r.precip))),
       max:   max(r => r.precip),
     },
     rain: rainDays(rows),
@@ -334,8 +347,13 @@ type DayTest = (r: WeatherRow) => boolean;
  * a spell is measured over were named. The other three thresholds sat inside
  * the one function that counted them, so where a definition lived depended on
  * how many readings happened to want it.
+ *
+ * Exported for the same reason: `longestSpell` takes the test to measure a run
+ * of, so its own tests had to supply one, and they wrote `precip > 0` out again
+ * to do it — the one copy of a threshold left outside this table, in the one
+ * file that would have had to agree with it if it ever moved off zero.
  */
-const DAY_IS = {
+export const DAY_IS = {
   rainy: (r: WeatherRow) => r.precip > 0,
   frost: (r: WeatherRow) => r.temp_low < 0,
   ice: (r: WeatherRow) => r.temp_high < 0,
