@@ -2178,10 +2178,20 @@ async function loadCompare(): Promise<void> {
       pdf: s.normal ? { normal: s.normal } : { subject: s.name },
     })));
 
-  renderCompareSummary(sides, normalLabels);
+  renderCompareSummary(sides);
 }
 
-function renderCompareSummary(sides: CompareSide[], normals: string[]): void {
+/**
+ * The summary table: one row per measure, one column per side, then the
+ * differences between them.
+ *
+ * The normals' labels used to arrive as a second argument beside the sides,
+ * which already carry them — each normal side IS its label (`normal`) — and the
+ * column a difference was taken against was then named as `2 + k`, asserting
+ * where in `sides` the normals begin. One list, read in its own order, answers
+ * both: a side that is a normal, at the column it actually occupies.
+ */
+function renderCompareSummary(sides: CompareSide[]): void {
   // One decimal throughout — every measure compared here is a plain reading.
   const one = (n: number) => n.toFixed(1);
 
@@ -2195,8 +2205,8 @@ function renderCompareSummary(sides: CompareSide[], normals: string[]): void {
     // long-term normal: the "warmer / wetter than usual" reading.
     deltas: [
       diffCol('Me − Baar', 0, 1),
-      ...normals.flatMap((label, k) =>
-        [diffCol(`Me vs ${label}`, 0, 2 + k), diffCol(`Baar vs ${label}`, 1, 2 + k)]),
+      ...sides.flatMap((s, i) =>
+        s.normal ? [diffCol(`Me vs ${s.normal}`, 0, i), diffCol(`Baar vs ${s.normal}`, 1, i)] : []),
     ],
   });
 }
@@ -2467,18 +2477,24 @@ function renderYoySummary(data: AcrossYearsReply): void {
   // Taken over the days the latest year recorded, so its difference from that
   // year is like for like: a month still under way set against a whole month's
   // normal rainfall would read as a drought.
+  //
+  // `loadYoy` returns before calling this when the reply has no years at all, so
+  // there is always a latest one. Reading it through `?.` and guarding
+  // `isPartial` with `latest &&` described an empty table three more times over,
+  // each of them unreachable — and the deltas below already index `last`
+  // outright.
   const last = data.years.length - 1;
   const latest = data.years[last];
-  const recorded = new Set(latest?.rows.map(r => r.date));
+  const recorded = new Set(latest.rows.map(r => r.date));
   const normals = data.normals
     .map(set => ({ label: set.label, rows: set.rows.filter(n => recorded.has(n.date)) }))
     .filter(set => set.rows.length > 0);
   const normalHead = (set: { label: string; rows: PublicRow[] }) =>
     colHead(
       `<span title="Baar, Open-Meteo ERA5 reanalysis, daily normals ${set.label}, over the days ` +
-        `${latest?.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
+        `${latest.year} recorded. Its mean temperature is the midpoint of the daily high and low.">` +
         `Baar ${set.label}</span>`,
-      latest && isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal',
+      isPartial(latest) ? `${latest.year}'s ${plural(set.rows.length, 'day')}` : 'normal',
     );
   renderDeltaTable(YOY_VIEW.table, {
     // Each year's head says how many of the period's days its figures cover.
